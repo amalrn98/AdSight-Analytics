@@ -31,6 +31,7 @@ Before submitting a change, run:
 npm run typecheck
 npm test
 npm run build
+npm run e2e
 ```
 
 ## Parser contributions

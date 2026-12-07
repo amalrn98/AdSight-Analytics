@@ -10,7 +10,8 @@ AdSight works from the data you provide. It does not simulate findings or claim 
 
 - The app is a static site with no application backend or database.
 - Analysis runs locally in a browser Web Worker.
-- The Content Security Policy in `vercel.json` blocks outbound network connections from the app.
+- The Content Security Policy in `vercel.json` blocks outbound network connections from the app. Each built page also carries a hash-based script policy, so only the scripts that shipped with the build can run.
+- A browser test in CI loads the built site, analyses a sample export and fails if any request leaves the site's own origin.
 - You choose which exports to upload through an explicit consent step.
 - There is no background collection, scraping, or credential collection.
 - Closing the session or using the erase control clears the session data.
@@ -56,9 +57,12 @@ Available checks:
 npm run typecheck
 npm test
 npm run build
+npm run e2e
 ```
 
-The production build is a static Next.js export in `out/` and can be deployed to a static host.
+`npm run e2e` needs a built site and a Chromium or Chrome binary. Set `CHROME_PATH` if it is not in a standard location.
+
+The production build is a static Next.js export in `out/`. `npm start` serves it locally with the same security headers as production. To deploy elsewhere, copy the headers from `vercel.json`.
 
 ## Project structure
 
@@ -68,7 +72,8 @@ src/
   components/   Upload flow, results, charts, and report dialog
   lib/          Parsers, classification, taxonomy, analysis engine, and reports
   workers/      Web Worker for browser-side analysis
-tests/          Engine tests and fixtures
+scripts/        Post-build CSP hashing and a local static server
+tests/          Unit tests, fixtures and the browser smoke test (tests/e2e)
 ```
 
 ## Contributing
