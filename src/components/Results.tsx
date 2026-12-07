@@ -9,6 +9,7 @@ import { Heatmap, MonthBars, Sunburst } from "./charts";
 import { Why } from "./Why";
 import { Chip, Legend } from "./bits";
 import { ReportDialog } from "./ReportDialog";
+import { CardDialog } from "./CardDialog";
 import { CrossPlatformView } from "./CrossPlatform";
 import { ActionsView } from "./Actions";
 import { ChangesView, CompareLoader } from "./Compare";
@@ -30,6 +31,7 @@ export function Results({ data, onErase }: { data: AnalysisPair; onErase: () => 
   const [tab, setTab] = useState<Tab>("overview");
   const [selected, setSelected] = useState<string | undefined>(() => topLeaf(a));
   const [report, setReport] = useState(false);
+  const [card, setCard] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [other, setOther] = useState<Analysis | null>(null);
   const node = selected ? a.nodes[selected] : undefined;
@@ -47,6 +49,7 @@ export function Results({ data, onErase }: { data: AnalysisPair; onErase: () => 
         </div>
         <div className="row noprint">
           <button className="btn cobalt" onClick={() => setReport(true)}>Download report</button>
+          <button className="btn secondary" onClick={() => setCard(true)}>Share a summary card</button>
           <button className="btn secondary" onClick={() => setComparing(true)} disabled={comparing}>Compare with another export</button>
           <button className="btn secondary" onClick={onErase}>Erase and start over</button>
         </div>
@@ -80,6 +83,7 @@ export function Results({ data, onErase }: { data: AnalysisPair; onErase: () => 
       </div>
 
       {report && <ReportDialog data={data} onClose={() => setReport(false)} />}
+      {card && <CardDialog safe={data.safe} onClose={() => setCard(false)} />}
     </main>
   );
 }

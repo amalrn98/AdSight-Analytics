@@ -25,6 +25,10 @@ These are implementation details, not a legal certification. You can inspect the
 - Devices, platforms, and timing patterns when the export contains them.
 - Evidence behind findings, including where each signal came from.
 - A downloadable HTML or JSON report.
+- An action plan: where to find each platform's ad settings, and GDPR, UK GDPR or CCPA request letters for advertisers that hold your data. Letters are written in the browser; AdSight sends nothing.
+- A cross-platform view of the topics and advertisers that more than one company (Meta, Google, TikTok, LinkedIn) knows about.
+- A comparison of two exports from different dates, for example before and after you change your ad settings.
+- A shareable PNG summary card with counts and broad categories only. Sensitive topics, advertiser names, searches and places are never on it.
 
 ### Evidence labels
 
@@ -69,8 +73,8 @@ The production build is a static Next.js export in `out/`. `npm start` serves it
 ```text
 src/
   app/          Next.js app shell and global styles
-  components/   Upload flow, results, charts, and report dialog
-  lib/          Parsers, classification, taxonomy, analysis engine, and reports
+  components/   Upload flow, results, charts, actions, comparison, report and card dialogs
+  lib/          Parsers, classification, taxonomy, analysis engine, reports, letters, diff and card
   workers/      Web Worker for browser-side analysis
 scripts/        Post-build CSP hashing and a local static server
 tests/          Unit tests, fixtures and the browser smoke test (tests/e2e)

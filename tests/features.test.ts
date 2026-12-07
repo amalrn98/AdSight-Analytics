@@ -174,3 +174,43 @@ describe("comparing two exports", () => {
     expect(d.caveats).toEqual([]);
   });
 });
+
+describe("summary card", () => {
+  const parsed = () =>
+    parsedWith(
+      [
+        ...Array.from({ length: 4 }, () => sig({ platform: "google", kind: "search", text: "sourdough bread recipe" })),
+        sig({ platform: "google", kind: "search", text: "pregnancy test early signs" }),
+        sig({ platform: "instagram", kind: "stated-interest", text: "Tennis" }),
+        sig({ platform: "instagram", kind: "stated-interest", text: "Pregnancy" }),
+      ],
+      {
+        advertisers: [
+          { platform: "instagram", name: "Fertility Clinic", methods: ["data-file"], source: "a.json" },
+          { platform: "instagram", name: "Shoe Shop", methods: ["remarketing"], source: "a.json" },
+          { platform: "instagram", name: "Listed Only", methods: [], source: "a.json" },
+        ],
+      },
+    );
+
+  it("uses counts and broad categories only, and leaves sensitive topics out", async () => {
+    const { cardData } = await import("../src/lib/card");
+    const safe = analyze(parsed(), { timezone: "UTC", now: NOW, excludeSensitive: true });
+    const d = cardData(safe);
+    expect(d.companies).toEqual(["Meta", "Google"]);
+    expect(d.advertisersHolding).toBe(2);
+    expect(d.statedTopics).toBeGreaterThanOrEqual(1);
+    expect(d.inferredTopics).toBeGreaterThanOrEqual(1);
+    const names = d.topCategories.map((t) => t.name);
+    expect(names).toContain("Food and Drink");
+    expect(JSON.stringify(d)).not.toMatch(/pregnan|fertility|clinic|sourdough|shoe/i);
+  });
+
+  it("filters sensitive categories even when given the full analysis", async () => {
+    const { cardData } = await import("../src/lib/card");
+    const full = analyze(parsed(), { timezone: "UTC", now: NOW });
+    expect(Object.values(full.nodes).some((n) => n.sensitive)).toBe(true);
+    const sensitiveRoots = new Set(Object.values(full.nodes).filter((n) => n.level === 1 && n.sensitive).map((n) => n.name));
+    expect(cardData(full).topCategories.some((t) => sensitiveRoots.has(t.name))).toBe(false);
+  });
+});

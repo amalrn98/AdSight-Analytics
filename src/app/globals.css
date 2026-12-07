@@ -135,6 +135,8 @@ footer { border-top: 1px solid var(--rule); margin-top: 64px; padding-top: 20px;
 dialog { border: 1px solid var(--ink); border-radius: 10px; padding: 24px; max-width: 520px; width: calc(100% - 32px); background: #fff; color: var(--ink); }
 dialog::backdrop { background: rgba(23, 38, 43, 0.5); }
 dialog .consent { margin: 10px 0; }
+dialog.card-dialog { max-width: 760px; }
+.card-canvas { display: block; width: 100%; height: auto; aspect-ratio: 1200 / 630; border: 1px solid var(--rule); border-radius: 6px; margin: 12px 0; }
 
 @media (max-width: 900px) {
   .hero, .split, .two { grid-template-columns: 1fr; gap: 28px; }

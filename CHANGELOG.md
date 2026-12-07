@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+New features. All of them run in the browser; nothing is uploaded or sent.
+
+- **Take action** tab: a checklist of ad settings for each platform found in the export, and a request letter builder (GDPR, UK GDPR or CCPA; access, deletion or both) for advertisers that uploaded or matched your data.
+- **Across platforms** tab: which topics and advertisers more than one company knows about, and whether each company stated it or AdSight inferred it.
+- **Compare with another export**: load a second export to see added and removed advertisers, topics, off-platform sources and devices. Warns when the two exports contain different files.
+- **Share a summary card**: a 1200 x 630 PNG with counts and up to five broad categories, drawn from the sensitive-free analysis. Can be downloaded or passed to the system share sheet.
+
+Privacy fix.
+
+- Topic lines with a `[sensitive:...]` flag were not marked sensitive, because the parser split the line at the colon inside the flag. LGBTQ+ interests, gambling and some other topics were therefore included when sensitive topics were turned off, including in reports. They are now excluded.
+
 Security and reliability hardening.
 
 - Large exports no longer fail. Files with more than about 120,000 records (for example a long YouTube watch history) were dropped with "Maximum call stack size exceeded". Analysis of large exports is also about 20 times faster.

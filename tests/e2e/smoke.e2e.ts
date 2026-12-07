@@ -101,4 +101,38 @@ describe("built site in a browser", () => {
     expect(problems).toEqual([]);
     expect(foreignRequests).toEqual([]);
   });
+
+  it("opens every results tab without errors", async () => {
+    await page.getByRole("button", { name: "Close" }).click();
+    for (const name of ["Take action", "Interests", "Advertisers", "Across platforms", "When", "Devices and places", "Evidence and gaps", "Overview"]) {
+      await page.getByRole("tab", { name }).click();
+      await page.getByRole("tabpanel").waitFor();
+    }
+    await page.getByRole("tab", { name: "Take action" }).click();
+    await expect(page.getByRole("tabpanel").textContent()).resolves.toMatch(/letter/i);
+    expect(problems).toEqual([]);
+  });
+
+  it("draws a summary card as a PNG", async () => {
+    await page.getByRole("button", { name: "Share a summary card" }).click();
+    const save = page.getByRole("button", { name: "Download image (PNG)" });
+    await expect.poll(() => save.isEnabled()).toBe(true);
+    const [download] = await Promise.all([page.waitForEvent("download"), save.click()]);
+    const png = readFileSync((await download.path())!);
+    expect(png.subarray(1, 4).toString()).toBe("PNG");
+    expect(png.length).toBeGreaterThan(10_000);
+    if (process.env.CARD_SHOT) await page.locator("canvas.card-canvas").screenshot({ path: process.env.CARD_SHOT });
+    await page.getByRole("button", { name: "Close" }).click();
+    expect(problems).toEqual([]);
+    expect(foreignRequests).toEqual([]);
+  });
+
+  it("compares two exports", async () => {
+    await page.getByRole("button", { name: "Compare with another export" }).click();
+    await page.locator('input[type="file"]').last().setInputFiles({ name: "export.zip", mimeType: "application/zip", buffer: await exportZip() });
+    await page.getByRole("tab", { name: "Changes" }).waitFor({ timeout: 60_000 });
+    await expect(page.getByRole("tabpanel").textContent()).resolves.toMatch(/Nothing AdSight tracks changed/);
+    expect(problems).toEqual([]);
+    expect(foreignRequests).toEqual([]);
+  });
 });
