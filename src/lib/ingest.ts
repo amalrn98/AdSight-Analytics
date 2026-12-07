@@ -4,6 +4,7 @@ import { isMetaRelevant, metaPlatformFor, parseMetaFile } from "./parsers/meta";
 import { isGoogleRelevant, parseGoogleCsv, parseGoogleJson } from "./parsers/google";
 import { looksLikeTikTok, parseTikTok } from "./parsers/tiktok";
 import { isLinkedInRelevant, parseLinkedInCsv } from "./parsers/linkedin";
+import { LIMITS, mb } from "./limits";
 
 /** A file the worker can read lazily, so big archives never sit fully in memory. */
 export interface SourceFile {
@@ -12,8 +13,6 @@ export interface SourceFile {
   size: number;
   text(): Promise<string>;
 }
-
-const MAX_TEXT_BYTES = 400 * 1024 * 1024;
 
 export function isCandidate(path: string): boolean {
   const p = path.toLowerCase();
@@ -76,15 +75,22 @@ export async function ingest(files: SourceFile[], onProgress?: (p: IngestProgres
   }
 
   let n = 0;
+  let total = 0;
   for (const f of todo) {
     n += 1;
     onProgress?.({ stage: "reading", done: n, total: todo.length, current: f.path });
-    if (f.size > MAX_TEXT_BYTES) {
-      out.warnings.push(`Skipped ${f.path}: file is larger than ${Math.round(MAX_TEXT_BYTES / 1e6)} MB.`);
+    if (f.size > LIMITS.maxFileBytes) {
+      out.warnings.push(`Skipped ${f.path}: file is larger than ${mb(LIMITS.maxFileBytes)}.`);
+      continue;
+    }
+    if (total + f.size > LIMITS.maxTotalBytes) {
+      out.warnings.push(`Skipped ${f.path}: together the files are larger than ${mb(LIMITS.maxTotalBytes)}. Analyse fewer exports at once.`);
       continue;
     }
     try {
       const text = await f.text();
+      // Count what was actually read: a ZIP header can understate an entry's size.
+      total += Math.max(f.size, text.length);
       mergeOutput(out, parseOne(f.path, text, hints));
     } catch (err) {
       out.warnings.push(`Could not read ${f.path}: ${(err as Error).message}`);
