@@ -53,6 +53,18 @@ const MECHANISM: Record<SignalKind, Mechanism> = {
 };
 
 const HALF_LIFE_DAYS = 180;
+
+/** Min and max without spreading into Math.min/max, which overflows the stack on large arrays. */
+function minOf(xs: number[]): number | undefined {
+  let m: number | undefined;
+  for (const x of xs) if (m === undefined || x < m) m = x;
+  return m;
+}
+function maxOf(xs: number[]): number | undefined {
+  let m: number | undefined;
+  for (const x of xs) if (m === undefined || x > m) m = x;
+  return m;
+}
 const MAX_EVIDENCE_PER_NODE = 60;
 
 export function recencyFactor(ts: number | undefined, newest: number, stated: boolean): number {
@@ -90,9 +102,26 @@ export interface AnalyzeOptions {
 export function analyze(parsed: ParseOutput, opts: AnalyzeOptions = {}): Analysis {
   const signals = parsed.signals;
   const times = signals.map((s) => s.ts).filter((t): t is number => !!t && t < Date.now() + 7 * DAY);
-  const newest = times.length ? Math.max(...times) : opts.now ?? Date.now();
-  const oldest = times.length ? Math.min(...times) : undefined;
+  const newest = maxOf(times) ?? opts.now ?? Date.now();
+  const oldest = minOf(times);
   const tz = opts.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+  // Hour of day and weekday in the user's time zone. One formatter, and one lookup per distinct timestamp:
+  // building a formatter per evidence item made large exports take minutes.
+  const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const fmt = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "numeric", hour12: false, weekday: "short" });
+  const partsCache = new Map<number, [hour: number, weekday: number]>();
+  const localParts = (ts: number): [number, number] => {
+    let hit = partsCache.get(ts);
+    if (!hit) {
+      const parts = fmt.formatToParts(new Date(ts));
+      const h = Number(parts.find((p) => p.type === "hour")?.value ?? 0) % 24;
+      const wd = WD.indexOf(parts.find((p) => p.type === "weekday")?.value ?? "");
+      hit = [h, wd];
+      partsCache.set(ts, hit);
+    }
+    return hit;
+  };
 
   /* ---- 1. place each signal in the taxonomy ---- */
   const raws: Raw[] = [];
@@ -164,10 +193,7 @@ export function analyze(parsed: ParseOutput, opts: AnalyzeOptions = {}): Analysi
     const days = new Array(7).fill(0);
     for (const e of items) {
       if (!e.ts) continue;
-      const d = new Date(e.ts);
-      const parts = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "numeric", hour12: false, weekday: "short" }).formatToParts(d);
-      const h = Number(parts.find((p) => p.type === "hour")?.value ?? 0) % 24;
-      const wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(parts.find((p) => p.type === "weekday")?.value ?? "");
+      const [h, wd] = localParts(e.ts);
       hours[h] += 1;
       if (wd >= 0) days[wd] += 1;
     }
@@ -187,8 +213,8 @@ export function analyze(parsed: ParseOutput, opts: AnalyzeOptions = {}): Analysi
     n.platforms = [...new Set(items.map((e) => e.platform))];
     n.mechanisms = [...new Set(items.map((e) => e.mechanism))];
     const ts = items.map((e) => e.ts).filter((t): t is number => !!t);
-    n.firstSeen = ts.length ? Math.min(...ts) : undefined;
-    n.lastSeen = ts.length ? Math.max(...ts) : undefined;
+    n.firstSeen = minOf(ts);
+    n.lastSeen = maxOf(ts);
     n.recent90 = items.filter((e) => e.ts && newest - e.ts <= 90 * DAY).length;
     Object.assign(n, heat(items));
     n.evidence = items.sort((a, b) => b.weight - a.weight || (b.ts ?? 0) - (a.ts ?? 0)).slice(0, MAX_EVIDENCE_PER_NODE);
@@ -254,7 +280,6 @@ export function analyze(parsed: ParseOutput, opts: AnalyzeOptions = {}): Analysi
   /* ---- 5. timeline and heatmap ---- */
   const byMonth = new Map<string, Partial<Record<PlatformId, number>>>();
   const heatmap: number[][] = Array.from({ length: 7 }, () => new Array(24).fill(0));
-  const fmt = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "numeric", hour12: false, weekday: "short" });
   for (const s of signals) {
     if (!s.ts || s.ts > Date.now() + 7 * DAY) continue;
     const d = new Date(s.ts);
@@ -262,9 +287,7 @@ export function analyze(parsed: ParseOutput, opts: AnalyzeOptions = {}): Analysi
     const row = byMonth.get(key) ?? {};
     row[s.platform] = (row[s.platform] ?? 0) + 1;
     byMonth.set(key, row);
-    const parts = fmt.formatToParts(d);
-    const h = Number(parts.find((p) => p.type === "hour")?.value ?? 0) % 24;
-    const wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(parts.find((p) => p.type === "weekday")?.value ?? "");
+    const [h, wd] = localParts(s.ts);
     if (wd >= 0) heatmap[wd][h] += 1;
   }
   const timeline = [...byMonth.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([month, byPlatform]) => ({ month, byPlatform, total: Object.values(byPlatform).reduce((a, b) => a + (b ?? 0), 0) }));
@@ -278,7 +301,7 @@ export function analyze(parsed: ParseOutput, opts: AnalyzeOptions = {}): Analysi
   const platforms = [...platformIds].map((id) => {
     const mine = signals.filter((s) => s.platform === id);
     const ts = mine.map((s) => s.ts).filter((t): t is number => !!t);
-    return { id, signals: mine.length, stated: mine.filter((s) => s.basis === "stated").length, observed: mine.filter((s) => s.basis === "observed").length, first: ts.length ? Math.min(...ts) : undefined, last: ts.length ? Math.max(...ts) : undefined };
+    return { id, signals: mine.length, stated: mine.filter((s) => s.basis === "stated").length, observed: mine.filter((s) => s.basis === "observed").length, first: minOf(ts), last: maxOf(ts) };
   });
 
   const signalsByKind: Record<string, number> = {};

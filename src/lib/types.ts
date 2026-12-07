@@ -117,15 +117,20 @@ export const emptyOutput = (): ParseOutput => ({
   warnings: [],
 });
 
+/** Append without spreading: `push(...arr)` overflows the call stack on large exports. */
+function append<T>(into: T[], from: T[]): void {
+  for (let i = 0; i < from.length; i++) into.push(from[i]);
+}
+
 export function mergeOutput(into: ParseOutput, from: ParseOutput): void {
-  into.signals.push(...from.signals);
-  into.advertisers.push(...from.advertisers);
-  into.devices.push(...from.devices);
-  into.logins.push(...from.logins);
-  into.places.push(...from.places);
-  into.profile.push(...from.profile);
-  into.coverage.push(...from.coverage);
-  into.warnings.push(...from.warnings);
+  append(into.signals, from.signals);
+  append(into.advertisers, from.advertisers);
+  append(into.devices, from.devices);
+  append(into.logins, from.logins);
+  append(into.places, from.places);
+  append(into.profile, from.profile);
+  append(into.coverage, from.coverage);
+  append(into.warnings, from.warnings);
 }
 
 /* ------------------------------ analysis result ------------------------------ */
