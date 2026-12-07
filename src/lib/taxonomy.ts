@@ -70,10 +70,13 @@ export function buildTaxonomy(source: string = TAXONOMY_SOURCE): Taxonomy {
       addName(node);
       sub = node;
     } else if (line.startsWith("- ") && sub) {
-      const colon = line.indexOf(":");
-      const head = colon === -1 ? line.slice(2) : line.slice(2, colon);
+      // The name ends at the first colon after any [sensitive:kind] flag; the flag has a colon of its own.
+      const body = line.slice(2);
+      const flagEnd = body.search(/\[sensitive:[a-z-]+\]/i) >= 0 ? body.indexOf("]") : -1;
+      const colon = body.indexOf(":", flagEnd + 1);
+      const head = colon === -1 ? body : body.slice(0, colon);
       const { name, sensitive } = flag(head);
-      const kws = colon === -1 ? [] : line.slice(colon + 1).split(",").map((k) => normalize(k)).filter(Boolean);
+      const kws = colon === -1 ? [] : body.slice(colon + 1).split(",").map((k) => normalize(k)).filter(Boolean);
       const node: TaxNode = {
         id: `${sub.id}/${slug(name)}`,
         name,
