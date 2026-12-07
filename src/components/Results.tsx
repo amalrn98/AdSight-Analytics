@@ -9,12 +9,18 @@ import { Heatmap, MonthBars, Sunburst } from "./charts";
 import { Why } from "./Why";
 import { Chip, Legend } from "./bits";
 import { ReportDialog } from "./ReportDialog";
+import { CardDialog } from "./CardDialog";
+import { CrossPlatformView } from "./CrossPlatform";
+import { ActionsView } from "./Actions";
+import { ChangesView, CompareLoader } from "./Compare";
 
-type Tab = "overview" | "interests" | "advertisers" | "timeline" | "devices" | "evidence";
+type Tab = "overview" | "action" | "changes" | "interests" | "advertisers" | "across" | "timeline" | "devices" | "evidence";
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Overview" },
+  { id: "action", label: "Take action" },
   { id: "interests", label: "Interests" },
   { id: "advertisers", label: "Advertisers" },
+  { id: "across", label: "Across platforms" },
   { id: "timeline", label: "When" },
   { id: "devices", label: "Devices and places" },
   { id: "evidence", label: "Evidence and gaps" },
@@ -25,7 +31,11 @@ export function Results({ data, onErase }: { data: AnalysisPair; onErase: () => 
   const [tab, setTab] = useState<Tab>("overview");
   const [selected, setSelected] = useState<string | undefined>(() => topLeaf(a));
   const [report, setReport] = useState(false);
+  const [card, setCard] = useState(false);
+  const [comparing, setComparing] = useState(false);
+  const [other, setOther] = useState<Analysis | null>(null);
   const node = selected ? a.nodes[selected] : undefined;
+  const tabs = other ? [...TABS.slice(0, 2), { id: "changes" as Tab, label: "Changes" }, ...TABS.slice(2)] : TABS;
 
   return (
     <main>
@@ -39,14 +49,23 @@ export function Results({ data, onErase }: { data: AnalysisPair; onErase: () => 
         </div>
         <div className="row noprint">
           <button className="btn cobalt" onClick={() => setReport(true)}>Download report</button>
+          <button className="btn secondary" onClick={() => setCard(true)}>Share a summary card</button>
+          <button className="btn secondary" onClick={() => setComparing(true)} disabled={comparing}>Compare with another export</button>
           <button className="btn secondary" onClick={onErase}>Erase and start over</button>
         </div>
       </div>
 
       {a.warnings.length > 0 && <div className="note" role="status">{a.warnings.map((w, i) => <div key={i}>{w}</div>)}</div>}
 
+      {comparing && (
+        <CompareLoader
+          onClose={() => setComparing(false)}
+          onLoaded={(o) => { setOther(o); setComparing(false); setTab("changes"); }}
+        />
+      )}
+
       <div className="tabs noprint" role="tablist" aria-label="Sections">
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <button key={t.id} role="tab" id={`tab-${t.id}`} aria-selected={tab === t.id} aria-controls={`panel-${t.id}`} onClick={() => setTab(t.id)}>{t.label}</button>
         ))}
       </div>
@@ -55,12 +74,16 @@ export function Results({ data, onErase }: { data: AnalysisPair; onErase: () => 
         {tab === "overview" && <Overview a={a} selected={selected} setSelected={setSelected} node={node} go={setTab} />}
         {tab === "interests" && <Interests a={a} selected={selected} setSelected={setSelected} node={node} />}
         {tab === "advertisers" && <Advertisers a={a} />}
+        {tab === "action" && <ActionsView a={a} />}
+        {tab === "changes" && other && <ChangesView current={a} other={other} onClear={() => { setOther(null); setTab("overview"); }} />}
+        {tab === "across" && <CrossPlatformView a={a} onSelect={(id) => { setSelected(id); setTab("interests"); }} />}
         {tab === "timeline" && <When a={a} />}
         {tab === "devices" && <Devices a={a} />}
         {tab === "evidence" && <Evidence a={a} />}
       </div>
 
       {report && <ReportDialog data={data} onClose={() => setReport(false)} />}
+      {card && <CardDialog safe={data.safe} onClose={() => setCard(false)} />}
     </main>
   );
 }

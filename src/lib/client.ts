@@ -30,6 +30,11 @@ export function runAnalysis(files: File[], onProgress: (p: Progress) => void): J
         reject(new Error(m.message));
       }
     };
+    worker.onmessageerror = () => {
+      settled = true;
+      worker.terminate();
+      reject(new Error("The analysis result could not be passed back to the page."));
+    };
     worker.onerror = (e) => {
       settled = true;
       worker.terminate();

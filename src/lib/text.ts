@@ -1,4 +1,5 @@
 /** Shared text helpers. Nothing here touches the network or storage. */
+import { LIMITS } from "./limits";
 
 /** Meta writes UTF-8 bytes as separate \u00XX escapes. Undo that, strictly. */
 export function fixMojibake(s: string): string {
@@ -18,7 +19,10 @@ export function fixMojibakeDeep<T>(v: T): T {
   if (Array.isArray(v)) return v.map(fixMojibakeDeep) as unknown as T;
   if (v && typeof v === "object") {
     const out: Record<string, unknown> = {};
-    for (const [k, val] of Object.entries(v as Record<string, unknown>)) out[fixMojibake(k)] = fixMojibakeDeep(val);
+    // defineProperty, not assignment: a "__proto__" key in the file must stay a plain key
+    // instead of replacing this object's prototype.
+    for (const [k, val] of Object.entries(v as Record<string, unknown>))
+      Object.defineProperty(out, fixMojibake(k), { value: fixMojibakeDeep(val), enumerable: true, writable: true, configurable: true });
     return out as T;
   }
   return v;
@@ -130,8 +134,30 @@ export interface UA {
   kind: "phone" | "tablet" | "computer" | "unknown";
 }
 
+/**
+ * The device model in an Android user agent: the segment before " Build/", or else the one after "Android ...;".
+ * Done with indexOf rather than a regex, because the equivalent regex backtracks badly on long input.
+ */
+function androidModel(s: string): string | undefined {
+  const build = s.search(/\sBuild\//);
+  if (build >= 0) {
+    const start = s.lastIndexOf(";", build) + 1;
+    const seg = s.slice(start, build).trim();
+    if (start > 0 && seg && !/[()]/.test(seg)) return seg;
+  }
+  const at = s.indexOf("Android");
+  if (at < 0) return undefined;
+  const semi = s.indexOf(";", at);
+  if (semi < 0) return undefined;
+  const rest = s.slice(semi + 1);
+  const end = rest.search(/[;)]/);
+  const seg = (end < 0 ? rest : rest.slice(0, end)).trim();
+  return seg || undefined;
+}
+
 export function parseUserAgent(ua: string): UA {
-  const s = ua || "";
+  // Real user agents are a few hundred characters. Capping the length keeps the regexes below linear in practice.
+  const s = (ua || "").slice(0, LIMITS.maxUserAgentChars);
   let os: string | undefined;
   let kind: UA["kind"] = "unknown";
   let device = "";
@@ -140,8 +166,8 @@ export function parseUserAgent(ua: string): UA {
   else if (/Android/i.test(s)) {
     os = "Android";
     kind = /Mobile/i.test(s) ? "phone" : "tablet";
-    const m = s.match(/;\s*([^;()]+?)\s+Build\//) || s.match(/Android[^;]*;\s*([^;)]+)/);
-    device = m && !/^(wv|U|en|Linux)/i.test(m[1]) ? m[1].trim() : "Android device";
+    const model = androidModel(s);
+    device = model && !/^(wv|U|en|Linux)/i.test(model) ? model : "Android device";
   } else if (/Windows/i.test(s)) { os = "Windows"; kind = "computer"; device = "Windows computer"; }
   else if (/Macintosh|Mac OS X/i.test(s)) { os = "macOS"; kind = "computer"; device = "Mac"; }
   else if (/CrOS/i.test(s)) { os = "ChromeOS"; kind = "computer"; device = "Chromebook"; }

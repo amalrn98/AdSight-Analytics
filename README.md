@@ -10,7 +10,8 @@ AdSight works from the data you provide. It does not simulate findings or claim 
 
 - The app is a static site with no application backend or database.
 - Analysis runs locally in a browser Web Worker.
-- The Content Security Policy in `vercel.json` blocks outbound network connections from the app.
+- The Content Security Policy in `vercel.json` blocks outbound network connections from the app. Each built page also carries a hash-based script policy, so only the scripts that shipped with the build can run.
+- A browser test in CI loads the built site, analyses a sample export and fails if any request leaves the site's own origin.
 - You choose which exports to upload through an explicit consent step.
 - There is no background collection, scraping, or credential collection.
 - Closing the session or using the erase control clears the session data.
@@ -24,6 +25,10 @@ These are implementation details, not a legal certification. You can inspect the
 - Devices, platforms, and timing patterns when the export contains them.
 - Evidence behind findings, including where each signal came from.
 - A downloadable HTML or JSON report.
+- An action plan: where to find each platform's ad settings, and GDPR, UK GDPR or CCPA request letters for advertisers that hold your data. Letters are written in the browser; AdSight sends nothing.
+- A cross-platform view of the topics and advertisers that more than one company (Meta, Google, TikTok, LinkedIn) knows about.
+- A comparison of two exports from different dates, for example before and after you change your ad settings.
+- A shareable PNG summary card with counts and broad categories only. Sensitive topics, advertiser names, searches and places are never on it.
 
 ### Evidence labels
 
@@ -56,19 +61,23 @@ Available checks:
 npm run typecheck
 npm test
 npm run build
+npm run e2e
 ```
 
-The production build is a static Next.js export in `out/` and can be deployed to a static host.
+`npm run e2e` needs a built site and a Chromium or Chrome binary. Set `CHROME_PATH` if it is not in a standard location.
+
+The production build is a static Next.js export in `out/`. `npm start` serves it locally with the same security headers as production. To deploy elsewhere, copy the headers from `vercel.json`.
 
 ## Project structure
 
 ```text
 src/
   app/          Next.js app shell and global styles
-  components/   Upload flow, results, charts, and report dialog
-  lib/          Parsers, classification, taxonomy, analysis engine, and reports
+  components/   Upload flow, results, charts, actions, comparison, report and card dialogs
+  lib/          Parsers, classification, taxonomy, analysis engine, reports, letters, diff and card
   workers/      Web Worker for browser-side analysis
-tests/          Engine tests and fixtures
+scripts/        Post-build CSP hashing and a local static server
+tests/          Unit tests, fixtures and the browser smoke test (tests/e2e)
 ```
 
 ## Contributing

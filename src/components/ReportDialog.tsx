@@ -3,17 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AnalysisPair } from "../workers/analyze.worker";
 import { buildReportHtml, redactForReport, type ReportOptions } from "../lib/report";
-
-function save(name: string, type: string, body: string) {
-  const url = URL.createObjectURL(new Blob([body], { type }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+import { saveText as save } from "../lib/download";
 
 export function ReportDialog({ data, onClose }: { data: AnalysisPair; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -44,7 +34,7 @@ export function ReportDialog({ data, onClose }: { data: AnalysisPair; onClose: (
   return (
     <dialog ref={ref} onClose={onClose} aria-labelledby="rep-h">
       <h2 id="rep-h" style={{ marginBottom: 10 }}>Download your report</h2>
-      <p>The file is made in this tab and saved to your device. It is not uploaded. Choose what goes in it.</p>
+      <p>The file is made in this tab and saved to your device. It is not uploaded. Choose what goes in it. Account names in Meta folder names are always removed.</p>
       <label className="consent"><input type="checkbox" checked={o.includeSensitive} onChange={set("includeSensitive")} /><span>Include sensitive topics (health, politics, religion, sexuality, hardship, gambling) and platform labels AdSight cannot classify</span></label>
       <label className="consent"><input type="checkbox" checked={o.includePlaces} onChange={set("includePlaces")} /><span>Include places and logins (IP addresses are never included)</span></label>
       <label className="consent"><input type="checkbox" checked={o.includeEvidenceText} onChange={set("includeEvidenceText")} /><span>Include the text of searches, videos and ads used as evidence</span></label>

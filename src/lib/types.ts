@@ -117,15 +117,20 @@ export const emptyOutput = (): ParseOutput => ({
   warnings: [],
 });
 
+/** Append without spreading: `push(...arr)` overflows the call stack on large exports. */
+function append<T>(into: T[], from: T[]): void {
+  for (let i = 0; i < from.length; i++) into.push(from[i]);
+}
+
 export function mergeOutput(into: ParseOutput, from: ParseOutput): void {
-  into.signals.push(...from.signals);
-  into.advertisers.push(...from.advertisers);
-  into.devices.push(...from.devices);
-  into.logins.push(...from.logins);
-  into.places.push(...from.places);
-  into.profile.push(...from.profile);
-  into.coverage.push(...from.coverage);
-  into.warnings.push(...from.warnings);
+  append(into.signals, from.signals);
+  append(into.advertisers, from.advertisers);
+  append(into.devices, from.devices);
+  append(into.logins, from.logins);
+  append(into.places, from.places);
+  append(into.profile, from.profile);
+  append(into.coverage, from.coverage);
+  append(into.warnings, from.warnings);
 }
 
 /* ------------------------------ analysis result ------------------------------ */
@@ -173,6 +178,8 @@ export interface CategoryNode {
   evidenceCount: number;
   statedCount: number;
   platforms: PlatformId[];
+  /** Evidence per platform, counted over all evidence (the evidence list itself is capped). */
+  byPlatform: Partial<Record<PlatformId, { count: number; stated: number }>>;
   mechanisms: Mechanism[];
   firstSeen?: number;
   lastSeen?: number;
@@ -227,4 +234,8 @@ export interface Analysis {
   missing: { platform: PlatformId; what: string; why: string; how: string }[];
   warnings: string[];
   signalsByKind: Record<string, number>;
+  /** Signal counts by platform, then by kind. */
+  signalsByPlatformKind: Partial<Record<PlatformId, Partial<Record<SignalKind, number>>>>;
+  /** Businesses that reported your activity on their own apps or sites to a platform. */
+  offPlatform: { platform: PlatformId; name: string; events: number }[];
 }

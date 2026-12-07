@@ -23,15 +23,16 @@ search platforms.
 - The how, why, when and where behind each finding, as far as the exports
   allow.
 - A full dashboard and a downloadable report.
+- Something to do with the result: settings to change, request letters to
+  send, a comparison with a later export to check what changed, and a
+  summary card that is safe to post.
 
 ## Next
 
 1. Deploy the current build to Vercel.
 2. Add parsers for more platforms (Amazon first).
 3. Expand test fixtures for each parser.
-4. Cross-platform view: the same advertiser or interest seen across
-   several exports.
-5. Plain-language explanations of what each export type can and cannot show.
+4. Plain-language explanations of what each export type can and cannot show.
 
 ## Boundaries
 
