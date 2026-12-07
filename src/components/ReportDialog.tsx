@@ -44,7 +44,7 @@ export function ReportDialog({ data, onClose }: { data: AnalysisPair; onClose: (
   return (
     <dialog ref={ref} onClose={onClose} aria-labelledby="rep-h">
       <h2 id="rep-h" style={{ marginBottom: 10 }}>Download your report</h2>
-      <p>The file is made in this tab and saved to your device. It is not uploaded. Choose what goes in it.</p>
+      <p>The file is made in this tab and saved to your device. It is not uploaded. Choose what goes in it. Account names in Meta folder names are always removed.</p>
       <label className="consent"><input type="checkbox" checked={o.includeSensitive} onChange={set("includeSensitive")} /><span>Include sensitive topics (health, politics, religion, sexuality, hardship, gambling) and platform labels AdSight cannot classify</span></label>
       <label className="consent"><input type="checkbox" checked={o.includePlaces} onChange={set("includePlaces")} /><span>Include places and logins (IP addresses are never included)</span></label>
       <label className="consent"><input type="checkbox" checked={o.includeEvidenceText} onChange={set("includeEvidenceText")} /><span>Include the text of searches, videos and ads used as evidence</span></label>

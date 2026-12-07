@@ -24,8 +24,23 @@ function svgOf(el: React.ReactElement): string {
   return html;
 }
 
+/**
+ * Meta names its export folder after the account, for example "instagram-janedoe-2024-10-01-AbCdEf".
+ * That folder name ends up in every source path, so a report would carry the account name even with
+ * everything else hidden. Keep the platform, drop the rest of the folder name.
+ */
+const ACCOUNT_FOLDER = /(^|[\s/("'])(instagram|facebook)-[^\s/"')]*(?=\/)/gi;
+export const scrubAccountNames = (s: string) => s.replace(ACCOUNT_FOLDER, (_m, pre: string, platform: string) => `${pre}${platform.toLowerCase()}-export`);
+
 export function redactForReport(a: Analysis, o: ReportOptions): Analysis {
   const c: Analysis = JSON.parse(JSON.stringify(a));
+
+  const scrub = scrubAccountNames;
+  for (const n of Object.values(c.nodes)) for (const e of n.evidence) e.source = scrub(e.source);
+  for (const r of c.advertisers) r.sources = r.sources.map(scrub);
+  for (const list of [c.devices, c.logins, c.places, c.profile]) for (const x of list as { source: string }[]) x.source = scrub(x.source);
+  c.coverage = c.coverage.map((f) => ({ ...f, path: scrub(f.path) }));
+  c.warnings = c.warnings.map(scrub);
   if (!o.includePlaces) {
     c.places = [];
     c.logins = [];
@@ -76,6 +91,12 @@ export function redactForReport(a: Analysis, o: ReportOptions): Analysis {
   return c;
 }
 
+/**
+ * The report is opened from disk, outside the site's own Content Security Policy. Everything in it is escaped,
+ * and this policy is a second line of defence: no scripts, no network requests, no forms, only inline styles and SVG.
+ */
+export const REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
+
 const CSS = `
 :root{--ink:#17262b;--ink2:#4b5d62;--rule:#cbd3cf;--stated:#2742e6;--inf:#b86e00;--obs:#0c8a78}
 *{box-sizing:border-box}body{margin:0;background:#f2f4f0;color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -117,7 +138,7 @@ export function buildReportHtml(a: Analysis, o: ReportOptions): string {
   const profRows = a.profile.map((p) => `<tr><td>${esc(PLATFORM_LABEL[p.platform])}</td><td>${esc(p.key)}</td><td>${esc(p.values.join("; "))}</td></tr>`).join("");
   const places = [...new Set(a.places.map((p) => `${p.label} (${p.kind.replace("-", " ")}, ${PLATFORM_LABEL[p.platform]})`))].slice(0, 40);
 
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AdSight report</title><style>${CSS}</style></head><body><main>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${REPORT_CSP}"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AdSight report</title><style>${CSS}</style></head><body><main>
 <h1>Your AdSight report</h1>
 <p class="muted">Generated ${esc(new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeStyle: "short", timeZone: tz }).format(a.generatedAt))} (${esc(tz)}) from ${esc(a.platforms.map((p) => PLATFORM_LABEL[p.id]).join(", "))}. Data covers ${esc(fmtDate(a.span.first, tz))} to ${esc(fmtDate(a.span.last, tz))}.</p>
 <div class="note"><b>Handle with care.</b> This file describes your interests and activity. AdSight did not store it or send it anywhere. ${o.includeSensitive ? "It includes sensitive topics." : "Sensitive topics (health, politics, religion, sexuality, hardship, gambling) and platform labels AdSight could not classify were left out."} ${o.includePlaces ? "" : "Places, logins and IP addresses were left out."}</div>
