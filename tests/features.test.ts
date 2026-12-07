@@ -111,3 +111,66 @@ describe("data request letters", () => {
   });
 });
 
+
+import { diffAnalyses } from "../src/lib/diff";
+
+describe("comparing two exports", () => {
+  const at = (y: number, m: number) => Date.UTC(y, m, 1);
+  const older = analyze(
+    parsedWith(
+      [
+        sig({ platform: "instagram", kind: "stated-interest", text: "Tennis", ts: undefined, source: "instagram-x/ads_information/other_categories_used_to_reach_you.json" }),
+        sig({ platform: "google", kind: "search", text: "sourdough starter", ts: at(2024, 0) }),
+        sig({ platform: "instagram", kind: "off-platform", text: "Zalando", ts: at(2024, 0) }),
+      ],
+      {
+        advertisers: [
+          { platform: "instagram", name: "Acme Bank", methods: ["remarketing"], source: "a.json" },
+          { platform: "instagram", name: "Old Shop", methods: ["listed"], source: "a.json" },
+        ],
+        coverage: [{ path: "instagram-x/ads_information/instagram_ads_and_businesses/advertisers_using_your_activity_or_information.json", platform: "instagram", read: true, records: 2 }],
+      },
+    ),
+    { timezone: "UTC", now: at(2024, 1) },
+  );
+  const newer = analyze(
+    parsedWith(
+      [
+        sig({ platform: "instagram", kind: "stated-interest", text: "Pet Supplies", ts: undefined }),
+        ...Array.from({ length: 6 }, (_, i) => sig({ platform: "google", kind: "search", text: "sourdough bread recipe", ts: at(2024, 8) + i })),
+        sig({ platform: "instagram", kind: "off-platform", text: "Amazon", ts: at(2024, 8) }),
+      ],
+      { advertisers: [{ platform: "instagram", name: "ACME BANK", methods: ["remarketing", "data-file"], source: "a.json" }, { platform: "instagram", name: "New Shop", methods: ["listed"], source: "a.json" }] },
+    ),
+    { timezone: "UTC", now: at(2024, 9) },
+  );
+
+  it("orders the exports by their data, not by upload order", () => {
+    expect(diffAnalyses(newer, older).earlier).toBe(older);
+    expect(diffAnalyses(older, newer).later).toBe(newer);
+  });
+
+  it("reports advertiser, topic and off-platform changes", () => {
+    const d = diffAnalyses(newer, older);
+    expect(d.advertisers.added.map((r) => r.name)).toEqual(["New Shop"]);
+    expect(d.advertisers.removed.map((r) => r.name)).toEqual(["Old Shop"]);
+    expect(d.advertisers.newMethods.map((m) => [m.advertiser.name, m.methods])).toEqual([["ACME BANK", ["data-file"]]]);
+    expect(d.stated.added.map((n) => n.name)).toEqual(["Pet Supplies"]);
+    expect(d.stated.removed.map((n) => n.name)).toEqual(["Tennis and Golf"]);
+    expect(d.inferred.rising.map((s) => s.node.id)).toEqual(["food-and-drink/cooking-at-home/recipes-and-cooking"]);
+    expect(d.offPlatform).toEqual({ added: ["Amazon"], removed: ["Zalando"] });
+    expect(d.same).toBe(false);
+  });
+
+  it("warns when the exports contain different key files or platforms", () => {
+    const d = diffAnalyses(newer, older);
+    expect(d.caveats.join(" ")).toMatch(/Only the earlier export has Google data|Only the earlier export includes "Advertisers using your activity or information"/);
+    expect(d.caveats.some((c) => c.includes('Only the earlier export includes "Advertisers using your activity or information"'))).toBe(true);
+  });
+
+  it("finds no changes between an export and itself", () => {
+    const d = diffAnalyses(older, older);
+    expect(d.same).toBe(true);
+    expect(d.caveats).toEqual([]);
+  });
+});

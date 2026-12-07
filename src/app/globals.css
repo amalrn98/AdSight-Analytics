@@ -165,3 +165,11 @@ dialog .consent { margin: 10px 0; }
 .lform label { display: grid; gap: 4px; font-weight: 600; font-size: 0.92rem; }
 .lform select, .lform input { border: 1.5px solid var(--ink); background: #fff; border-radius: var(--radius); padding: 9px 10px; min-height: 44px; font-weight: 400; }
 .lpreview { width: 100%; max-width: 860px; font: 0.92rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px solid var(--rule); border-radius: var(--radius); padding: 12px; background: #fff; color: var(--ink); }
+
+/* Changes */
+.change { background: #fff; border: 1px solid var(--rule); border-top: 4px solid var(--rule); border-radius: 8px; padding: 14px 18px; }
+.change.up { border-top-color: var(--inferred); }
+.change.down { border-top-color: var(--observed); }
+.change h3 { margin-bottom: 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.change ul { margin: 0; padding-left: 20px; }
+label.btn input[hidden] { display: none; }
