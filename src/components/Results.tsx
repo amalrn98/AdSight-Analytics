@@ -9,12 +9,16 @@ import { Heatmap, MonthBars, Sunburst } from "./charts";
 import { Why } from "./Why";
 import { Chip, Legend } from "./bits";
 import { ReportDialog } from "./ReportDialog";
+import { CrossPlatformView } from "./CrossPlatform";
+import { ActionsView } from "./Actions";
 
-type Tab = "overview" | "interests" | "advertisers" | "timeline" | "devices" | "evidence";
+type Tab = "overview" | "action" | "interests" | "advertisers" | "across" | "timeline" | "devices" | "evidence";
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Overview" },
+  { id: "action", label: "Take action" },
   { id: "interests", label: "Interests" },
   { id: "advertisers", label: "Advertisers" },
+  { id: "across", label: "Across platforms" },
   { id: "timeline", label: "When" },
   { id: "devices", label: "Devices and places" },
   { id: "evidence", label: "Evidence and gaps" },
@@ -55,6 +59,8 @@ export function Results({ data, onErase }: { data: AnalysisPair; onErase: () => 
         {tab === "overview" && <Overview a={a} selected={selected} setSelected={setSelected} node={node} go={setTab} />}
         {tab === "interests" && <Interests a={a} selected={selected} setSelected={setSelected} node={node} />}
         {tab === "advertisers" && <Advertisers a={a} />}
+        {tab === "action" && <ActionsView a={a} />}
+        {tab === "across" && <CrossPlatformView a={a} onSelect={(id) => { setSelected(id); setTab("interests"); }} />}
         {tab === "timeline" && <When a={a} />}
         {tab === "devices" && <Devices a={a} />}
         {tab === "evidence" && <Evidence a={a} />}

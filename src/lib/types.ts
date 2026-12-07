@@ -178,6 +178,8 @@ export interface CategoryNode {
   evidenceCount: number;
   statedCount: number;
   platforms: PlatformId[];
+  /** Evidence per platform, counted over all evidence (the evidence list itself is capped). */
+  byPlatform: Partial<Record<PlatformId, { count: number; stated: number }>>;
   mechanisms: Mechanism[];
   firstSeen?: number;
   lastSeen?: number;
@@ -232,4 +234,8 @@ export interface Analysis {
   missing: { platform: PlatformId; what: string; why: string; how: string }[];
   warnings: string[];
   signalsByKind: Record<string, number>;
+  /** Signal counts by platform, then by kind. */
+  signalsByPlatformKind: Partial<Record<PlatformId, Partial<Record<SignalKind, number>>>>;
+  /** Businesses that reported your activity on their own apps or sites to a platform. */
+  offPlatform: { platform: PlatformId; name: string; events: number }[];
 }

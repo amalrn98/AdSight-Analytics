@@ -147,12 +147,12 @@ export function analyze(parsed: ParseOutput, opts: AnalyzeOptions = {}): Analysi
     if (nodes[id]) return nodes[id];
     const t = TAXONOMY.nodes.get(id);
     if (t) {
-      nodes[id] = { id, name: t.name, path: t.path, level: t.level, parent: t.parent, children: [], sensitive: t.sensitive, score: 0, strength: "weak", origin: "inferred", evidenceCount: 0, statedCount: 0, platforms: [], mechanisms: [], recent90: 0, evidence: [] };
+      nodes[id] = { id, name: t.name, path: t.path, level: t.level, parent: t.parent, children: [], sensitive: t.sensitive, score: 0, strength: "weak", origin: "inferred", evidenceCount: 0, statedCount: 0, platforms: [], byPlatform: {}, mechanisms: [], recent90: 0, evidence: [] };
       if (t.parent) ensure(t.parent);
     } else {
       const label = unmappedRoots.get(id) ?? id;
-      nodes["platform-labelled"] ??= { id: "platform-labelled", name: "Platform-labelled, not in AdSight's list", path: ["Platform-labelled, not in AdSight's list"], level: 1, children: [], score: 0, strength: "weak", origin: "stated", evidenceCount: 0, statedCount: 0, platforms: [], mechanisms: [], recent90: 0, evidence: [] };
-      nodes[id] = { id, name: label, path: [nodes["platform-labelled"].name, label], level: 2, parent: "platform-labelled", children: [], score: 0, strength: "weak", origin: "stated", evidenceCount: 0, statedCount: 0, platforms: [], mechanisms: [], recent90: 0, evidence: [], unmapped: true };
+      nodes["platform-labelled"] ??= { id: "platform-labelled", name: "Platform-labelled, not in AdSight's list", path: ["Platform-labelled, not in AdSight's list"], level: 1, children: [], score: 0, strength: "weak", origin: "stated", evidenceCount: 0, statedCount: 0, platforms: [], byPlatform: {}, mechanisms: [], recent90: 0, evidence: [] };
+      nodes[id] = { id, name: label, path: [nodes["platform-labelled"].name, label], level: 2, parent: "platform-labelled", children: [], score: 0, strength: "weak", origin: "stated", evidenceCount: 0, statedCount: 0, platforms: [], byPlatform: {}, mechanisms: [], recent90: 0, evidence: [], unmapped: true };
     }
     return nodes[id];
   };
@@ -211,6 +211,12 @@ export function analyze(parsed: ParseOutput, opts: AnalyzeOptions = {}): Analysi
     n.strength = strengthOf(n.score);
     n.origin = n.statedCount > 0 || n.unmapped ? "stated" : "inferred";
     n.platforms = [...new Set(items.map((e) => e.platform))];
+    n.byPlatform = {};
+    for (const e of items) {
+      const c = (n.byPlatform[e.platform] ??= { count: 0, stated: 0 });
+      c.count += 1;
+      if (e.basis === "stated") c.stated += 1;
+    }
     n.mechanisms = [...new Set(items.map((e) => e.mechanism))];
     const ts = items.map((e) => e.ts).filter((t): t is number => !!t);
     n.firstSeen = minOf(ts);
@@ -305,7 +311,23 @@ export function analyze(parsed: ParseOutput, opts: AnalyzeOptions = {}): Analysi
   });
 
   const signalsByKind: Record<string, number> = {};
-  for (const s of signals) signalsByKind[s.kind] = (signalsByKind[s.kind] ?? 0) + 1;
+  const signalsByPlatformKind: Analysis["signalsByPlatformKind"] = {};
+  const off = new Map<string, Analysis["offPlatform"][number]>();
+  for (const s of signals) {
+    signalsByKind[s.kind] = (signalsByKind[s.kind] ?? 0) + 1;
+    const row = (signalsByPlatformKind[s.platform] ??= {});
+    row[s.kind] = (row[s.kind] ?? 0) + 1;
+    if (s.kind === "off-platform" && s.text) {
+      const k = `${s.platform}|${normalize(s.text)}`;
+      const e = off.get(k) ?? { platform: s.platform, name: s.text, events: 0 };
+      e.events += 1;
+      off.set(k, e);
+    }
+  }
+  // In the shareable analysis, leave out businesses whose name points at a sensitive topic (a health app, a dating site).
+  const offPlatform = [...off.values()]
+    .filter((e) => !(opts.excludeSensitive && matchText(e.name).some((m) => TAXONOMY.nodes.get(m.id)?.sensitive)))
+    .sort((x, y) => y.events - x.events);
 
   const coverage: CoverageFile[] = parsed.coverage;
   const missing = findMissing(parsed, platformIds);
@@ -338,6 +360,8 @@ export function analyze(parsed: ParseOutput, opts: AnalyzeOptions = {}): Analysi
     missing,
     warnings: parsed.warnings,
     signalsByKind,
+    signalsByPlatformKind,
+    offPlatform,
   };
 }
 

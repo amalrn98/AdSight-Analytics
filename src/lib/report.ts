@@ -58,6 +58,9 @@ export function redactForReport(a: Analysis, o: ReportOptions): Analysis {
       }
     }
 
+    // Businesses that reported your activity elsewhere are named only from your own activity.
+    c.offPlatform = [];
+
     // An advertiser with no targeting method in the export is only known from the text of ads you saw or clicked,
     // so its name (and the topics guessed from that name) is evidence text. Advertisers the platform itself lists keep their names.
     c.advertisers = c.advertisers.map((r) => (r.methods.length ? r : { ...r, name: "(hidden)", categories: [] }));

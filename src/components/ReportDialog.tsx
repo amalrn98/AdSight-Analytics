@@ -3,17 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AnalysisPair } from "../workers/analyze.worker";
 import { buildReportHtml, redactForReport, type ReportOptions } from "../lib/report";
-
-function save(name: string, type: string, body: string) {
-  const url = URL.createObjectURL(new Blob([body], { type }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+import { saveText as save } from "../lib/download";
 
 export function ReportDialog({ data, onClose }: { data: AnalysisPair; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
