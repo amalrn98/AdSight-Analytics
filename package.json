@@ -12,6 +12,7 @@
     "build": "next build && node scripts/csp-hashes.mjs",
     "start": "node scripts/serve.mjs",
     "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "vitest run -c vitest.e2e.config.mts",
     "audit:prod": "npm audit --omit=dev --audit-level=moderate"

@@ -7,8 +7,8 @@
 import { createHash } from "node:crypto";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const OUT = path.resolve(process.argv[2] ?? "out");
 const INLINE = /<script(?![^>]*\ssrc=)([^>]*)>([\s\S]*?)<\/script>/gi;
 
 async function* htmlFiles(dir) {
@@ -29,16 +29,20 @@ export function policyFor(hashes) {
     "font-src 'self'",
     "connect-src 'self'",
     "worker-src 'self'",
+    "child-src 'self'",
+    "frame-src 'none'",
+    "manifest-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
   ].join("; ");
 }
 
-let pages = 0;
-for await (const file of htmlFiles(OUT)) {
-  let html = await readFile(file, "utf8");
-  if (html.includes('http-equiv="Content-Security-Policy"')) throw new Error(`${file} already has a CSP meta tag; run this once per build.`);
+/** Compute script hashes and inject the <meta> CSP tag directly after <meta charset="utf-8">. */
+export function injectCsp(html, label = "page") {
+  if (/http-equiv=["']?content-security-policy/i.test(html)) {
+    throw new Error(`${label} already has a CSP meta tag; run this once per build.`);
+  }
   const hashes = new Set();
   for (const m of html.matchAll(INLINE)) {
     if (/\stype=["']?application\/(ld\+)?json/i.test(m[1])) continue; // data blocks never execute
@@ -46,13 +50,22 @@ for await (const file of htmlFiles(OUT)) {
   }
   const meta = `<meta http-equiv="Content-Security-Policy" content="${policyFor([...hashes])}"/>`;
   // The policy only covers scripts that come after it, so it goes straight after <meta charset> and before any script.
-  const at = html.search(/<meta charSet="utf-8"\/>|<meta charset="utf-8">/i);
-  if (at < 0) throw new Error(`${file}: no <meta charset> to anchor the policy after.`);
+  const at = html.search(/<meta\s+charset=["']utf-8["']\s*\/?>/i);
+  if (at < 0) throw new Error(`${label}: no <meta charset> to anchor the policy after.`);
   const end = html.indexOf(">", at) + 1;
-  if (html.slice(0, end).includes("<script")) throw new Error(`${file}: a script comes before <meta charset>.`);
-  html = html.slice(0, end) + meta + html.slice(end);
-  await writeFile(file, html);
-  pages += 1;
-  console.log(`csp: ${path.relative(OUT, file)} (${hashes.size} inline script${hashes.size === 1 ? "" : "s"})`);
+  if (/<script/i.test(html.slice(0, end))) throw new Error(`${label}: a script comes before <meta charset>.`);
+  return { html: html.slice(0, end) + meta + html.slice(end), hashCount: hashes.size };
 }
-if (!pages) throw new Error(`No HTML pages found in ${OUT}. Run next build first.`);
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const OUT = path.resolve(process.argv[2] ?? "out");
+  let pages = 0;
+  for await (const file of htmlFiles(OUT)) {
+    const raw = await readFile(file, "utf8");
+    const { html, hashCount } = injectCsp(raw, file);
+    await writeFile(file, html);
+    pages += 1;
+    console.log(`csp: ${path.relative(OUT, file)} (${hashCount} inline script${hashCount === 1 ? "" : "s"})`);
+  }
+  if (!pages) throw new Error(`No HTML pages found in ${OUT}. Run next build first.`);
+}

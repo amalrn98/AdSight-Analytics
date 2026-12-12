@@ -10,7 +10,7 @@ export const LINKEDIN_KEY_FILES: { test: RegExp; label: string }[] = [
 const NAMES = /(^|\/)(ad[_ ]?targeting|ads[_ ]?clicked|inferences[_ ]?about[_ ]?you|search ?queries|logins|company[_ ]?follows|skills|positions|profile|member[_ ]?follows|learning|registration)\.csv$/i;
 
 export function isLinkedInRelevant(path: string): boolean {
-  return NAMES.test(path.toLowerCase().replace(/ /g, " "));
+  return NAMES.test(path.toLowerCase().replace(/\s+/g, " "));
 }
 
 /** Some LinkedIn files have note lines above the header. Find the real header row. */
@@ -63,8 +63,11 @@ export function parseLinkedInCsv(path: string, rows: string[][]): ParseOutput {
       });
   } else if (name === "adsclicked") {
     const di = col(/date/i);
-    const ai = col(/ad|title|id/i);
-    for (const r of body) out.signals.push(sig("ad-click", "observed", (r[ai] ?? "LinkedIn ad").trim(), path, toMs(r[di]), "Ad clicked (LinkedIn exports only the ad id)"));
+    const ai = header.findIndex((h, i) => i !== di && /title|id|creative|advertiser|ad/i.test(h));
+    for (const r of body) {
+      const label = (ai >= 0 ? r[ai] : undefined)?.trim() || "LinkedIn ad";
+      out.signals.push(sig("ad-click", "observed", label, path, di >= 0 ? toMs(r[di]) : undefined, "Ad clicked (LinkedIn exports only the ad id)"));
+    }
   } else if (name === "inferencesaboutyou") {
     const ci = col(/category/i);
     const ti = col(/type/i);
@@ -91,8 +94,8 @@ export function parseLinkedInCsv(path: string, rows: string[][]): ParseOutput {
     }
   } else if (name === "companyfollows") {
     const oi = col(/organi|company/i);
-    const di = col(/follow|date/i);
-    for (const r of body) if (r[oi]) out.signals.push(sig("follow", "observed", r[oi].trim(), path, toMs(r[di]), "Company followed"));
+    const di = header.findIndex((h, i) => i !== oi && /follow|date|time/i.test(h));
+    for (const r of body) if (oi >= 0 && r[oi]?.trim()) out.signals.push(sig("follow", "observed", r[oi].trim(), path, di >= 0 ? toMs(r[di]) : undefined, "Company followed"));
   } else if (name === "skills") {
     for (const r of body) if (r[0]) out.signals.push(sig("profile-attribute", "observed", r[0].trim(), path, undefined, "Skill on your profile"));
   } else if (name === "positions") {

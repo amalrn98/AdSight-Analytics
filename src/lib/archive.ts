@@ -70,7 +70,13 @@ export async function expand(files: File[], warnings: string[], onProgress?: Pro
       try {
         const reader = new ZipReader(new BlobReader(file));
         const entries = await reader.getEntries();
+        let inspected = 0;
         for (const e of entries) {
+          inspected += 1;
+          if (inspected > LIMITS.maxZipEntries) {
+            warnings.push(`Stopped scanning ${file.name} after ${LIMITS.maxZipEntries.toLocaleString("en-GB")} entries.`);
+            break;
+          }
           if (e.directory) continue;
           const path = cleanPath(e.filename);
           if (!path || !wanted(path)) continue;
@@ -81,7 +87,10 @@ export async function expand(files: File[], warnings: string[], onProgress?: Pro
           add({
             path,
             size: e.uncompressedSize,
-            text: () => e.getData(new BoundedTextWriter(LIMITS.maxFileBytes)),
+            text: (maxBytes?: number) => {
+              const limit = maxBytes === undefined ? LIMITS.maxFileBytes : Math.min(LIMITS.maxFileBytes, Math.max(0, maxBytes));
+              return e.getData(new BoundedTextWriter(limit));
+            },
           });
         }
       } catch (err) {

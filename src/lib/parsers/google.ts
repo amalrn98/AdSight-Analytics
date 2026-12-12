@@ -131,8 +131,10 @@ export function parseGoogleJson(path: string, json: unknown): ParseOutput {
     const y = bday?.match(/(19|20)\d{2}/)?.[0];
     if (y) {
       const age = new Date().getFullYear() - Number(y);
-      const band = age < 18 ? "Under 18" : age < 25 ? "18 to 24" : age < 35 ? "25 to 34" : age < 45 ? "35 to 44" : age < 55 ? "45 to 54" : age < 65 ? "55 to 64" : "65 and over";
-      out.profile.push({ platform: "google", key: "Age range", values: [band], source: path });
+      if (age >= 0 && age <= 125) {
+        const band = age < 18 ? "Under 18" : age < 25 ? "18 to 24" : age < 35 ? "25 to 34" : age < 45 ? "35 to 44" : age < 55 ? "45 to 54" : age < 65 ? "55 to 64" : "65 and over";
+        out.profile.push({ platform: "google", key: "Age range", values: [band], source: path });
+      }
     }
   }
 

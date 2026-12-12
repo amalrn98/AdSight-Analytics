@@ -10,10 +10,21 @@ export function ReportDialog({ data, onClose }: { data: AnalysisPair; onClose: (
   const [o, setO] = useState<ReportOptions>({ includeSensitive: false, includePlaces: false, includeEvidenceText: true });
   const [busy, setBusy] = useState(false);
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     const d = ref.current;
-    d?.showModal();
-    return () => d?.close();
+    if (!d) return;
+    const handleClose = () => {
+      if (!d.open) onCloseRef.current();
+    };
+    d.addEventListener("close", handleClose);
+    if (!d.open) d.showModal();
+    return () => {
+      d.removeEventListener("close", handleClose);
+      if (d.open) d.close();
+    };
   }, []);
 
   const stamp = new Date().toISOString().slice(0, 10);
@@ -32,7 +43,7 @@ export function ReportDialog({ data, onClose }: { data: AnalysisPair; onClose: (
   const set = (k: keyof ReportOptions) => (e: React.ChangeEvent<HTMLInputElement>) => setO((x) => ({ ...x, [k]: e.target.checked }));
 
   return (
-    <dialog ref={ref} onClose={onClose} aria-labelledby="rep-h">
+    <dialog ref={ref} aria-labelledby="rep-h">
       <h2 id="rep-h" style={{ marginBottom: 10 }}>Download your report</h2>
       <p>The file is made in this tab and saved to your device. It is not uploaded. Choose what goes in it. Account names in Meta folder names are always removed.</p>
       <label className="consent"><input type="checkbox" checked={o.includeSensitive} onChange={set("includeSensitive")} /><span>Include sensitive topics (health, politics, religion, sexuality, hardship, gambling) and platform labels AdSight cannot classify</span></label>

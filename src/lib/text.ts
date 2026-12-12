@@ -14,15 +14,24 @@ export function fixMojibake(s: string): string {
   }
 }
 
-export function fixMojibakeDeep<T>(v: T): T {
+/** Strip C0/C1 control characters and Unicode bidi overrides; collapse line breaks to single spaces. */
+export function stripControlChars(s: string): string {
+  return s
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "")
+    .trim();
+}
+
+export function fixMojibakeDeep<T>(v: T, depth = 0): T {
+  if (depth > LIMITS.maxJsonDepth) return v;
   if (typeof v === "string") return fixMojibake(v) as unknown as T;
-  if (Array.isArray(v)) return v.map(fixMojibakeDeep) as unknown as T;
+  if (Array.isArray(v)) return v.map((item) => fixMojibakeDeep(item, depth + 1)) as unknown as T;
   if (v && typeof v === "object") {
     const out: Record<string, unknown> = {};
     // defineProperty, not assignment: a "__proto__" key in the file must stay a plain key
     // instead of replacing this object's prototype.
     for (const [k, val] of Object.entries(v as Record<string, unknown>))
-      Object.defineProperty(out, fixMojibake(k), { value: fixMojibakeDeep(val), enumerable: true, writable: true, configurable: true });
+      Object.defineProperty(out, fixMojibake(k), { value: fixMojibakeDeep(val, depth + 1), enumerable: true, writable: true, configurable: true });
     return out as T;
   }
   return v;
@@ -36,6 +45,11 @@ export function normalize(s: string): string {
     .replace(/&/g, " and ")
     .replace(/[^a-z0-9+#]+/g, " ")
     .trim();
+}
+
+/** Stable lookup key that falls back to lowercased trimmed text for non-Latin names. */
+export function stableKey(s: string): string {
+  return normalize(s) || s.trim().toLowerCase();
 }
 
 export function normKey(s: string): string {
@@ -81,13 +95,19 @@ export function uid(prefix = "s"): string {
   return `${prefix}${counter.toString(36)}`;
 }
 
-/** Depth-first walk over parsed JSON, calling cb for every object and array. */
-export function walk(node: unknown, cb: (n: unknown, key: string | undefined, parent: unknown) => void, key?: string, parent?: unknown): void {
-  cb(node, key, parent);
-  if (Array.isArray(node)) {
-    for (const x of node) walk(x, cb, key, node);
-  } else if (node && typeof node === "object") {
-    for (const [k, v] of Object.entries(node as Record<string, unknown>)) walk(v, cb, k, node);
+/** Iterative depth-first walk over parsed JSON with depth bound so crafted nesting cannot overflow the stack. */
+export function walk(root: unknown, cb: (n: unknown, key: string | undefined, parent: unknown) => void, key?: string, parent?: unknown): void {
+  const stack: { node: unknown; key: string | undefined; parent: unknown; depth: number }[] = [{ node: root, key, parent, depth: 0 }];
+  while (stack.length) {
+    const cur = stack.pop()!;
+    cb(cur.node, cur.key, cur.parent);
+    if (cur.depth >= LIMITS.maxJsonDepth) continue;
+    if (Array.isArray(cur.node)) {
+      for (let i = cur.node.length - 1; i >= 0; i--) stack.push({ node: cur.node[i], key: cur.key, parent: cur.node, depth: cur.depth + 1 });
+    } else if (cur.node && typeof cur.node === "object") {
+      const entries = Object.entries(cur.node as Record<string, unknown>);
+      for (let i = entries.length - 1; i >= 0; i--) stack.push({ node: entries[i][1], key: entries[i][0], parent: cur.node, depth: cur.depth + 1 });
+    }
   }
 }
 
@@ -111,18 +131,28 @@ export function str(v: unknown): string | undefined {
   return undefined;
 }
 
-/** All meaningful string leaves under a node, skipping urls and noise keys. */
+/** All meaningful string leaves under a node, skipping urls and noise keys. Bounded by maxJsonDepth. */
 export function collectStrings(node: unknown, skipKeys: string[] = ["href", "uri", "url", "timestamp", "fbid", "id", "media"]): string[] {
   const out: string[] = [];
   const skip = new Set(skipKeys.map(normKey));
-  const visit = (n: unknown, k?: string) => {
+  const stack: { n: unknown; k?: string; depth: number }[] = [{ n: node, depth: 0 }];
+  while (stack.length) {
+    const { n, k, depth } = stack.pop()!;
     if (typeof n === "string") {
       const t = n.trim();
       if (t && !isUrl(t) && !/^\d+$/.test(t) && !(k && skip.has(normKey(k)))) out.push(t);
-    } else if (Array.isArray(n)) n.forEach((x) => visit(x, k));
-    else if (isObj(n)) for (const [kk, v] of Object.entries(n)) if (!skip.has(normKey(kk))) visit(v, kk);
-  };
-  visit(node);
+    } else if (depth < LIMITS.maxJsonDepth) {
+      if (Array.isArray(n)) {
+        for (let i = n.length - 1; i >= 0; i--) stack.push({ n: n[i], k, depth: depth + 1 });
+      } else if (isObj(n)) {
+        const entries = Object.entries(n);
+        for (let i = entries.length - 1; i >= 0; i--) {
+          const [kk, v] = entries[i];
+          if (!skip.has(normKey(kk))) stack.push({ n: v, k: kk, depth: depth + 1 });
+        }
+      }
+    }
+  }
   return out;
 }
 

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { runAnalysis, type Job, type Progress } from "../lib/client";
 import { isCandidate } from "../lib/ingest";
+import { LIMITS } from "../lib/limits";
 import type { AnalysisPair } from "../workers/analyze.worker";
 import { GUIDES } from "../lib/guides";
 import { Results } from "./Results";
@@ -28,20 +29,30 @@ interface Picked {
 }
 
 /** Walk a dropped folder, keeping only files AdSight can use so huge media folders cost nothing. */
-async function readEntry(entry: FileSystemEntry, out: Picked[], prefix = ""): Promise<void> {
+async function readEntry(entry: FileSystemEntry, out: Picked[], prefix = "", depth = 0): Promise<void> {
+  if (depth > LIMITS.maxFolderDepth || out.length >= LIMITS.maxFiles) return;
   if (entry.isFile) {
     const file: File = await new Promise((res, rej) => (entry as FileSystemFileEntry).file(res, rej));
     const path = `${prefix}${entry.name}`;
     if (/\.zip$/i.test(file.name) || isCandidate(path) || /\.(html?|txt)$/i.test(path)) {
-      Object.defineProperty(file, "webkitRelativePath", { value: path });
+      try {
+        const desc = Object.getOwnPropertyDescriptor(file, "webkitRelativePath");
+        if (!desc || desc.configurable) Object.defineProperty(file, "webkitRelativePath", { value: path, configurable: true });
+      } catch {
+        // Ignore read-only webkitRelativePath in browsers that lock it; file.name is still preserved.
+      }
       out.push({ file, label: path });
     }
   } else if (entry.isDirectory) {
     const reader = (entry as FileSystemDirectoryEntry).createReader();
     for (;;) {
+      if (out.length >= LIMITS.maxFiles) break;
       const batch: FileSystemEntry[] = await new Promise((res, rej) => reader.readEntries(res, rej));
       if (!batch.length) break;
-      for (const e of batch) await readEntry(e, out, `${prefix}${entry.name}/`);
+      for (const e of batch) {
+        if (out.length >= LIMITS.maxFiles) break;
+        await readEntry(e, out, `${prefix}${entry.name}/`, depth + 1);
+      }
     }
   }
 }
@@ -69,13 +80,23 @@ export function App() {
     e.preventDefault();
     setOver(false);
     if (!consent) return;
-    const items = Array.from(e.dataTransfer.items ?? []);
-    const entries = items.map((i) => i.webkitGetAsEntry?.()).filter((x): x is FileSystemEntry => !!x);
-    if (entries.length) {
-      const out: Picked[] = [];
-      for (const en of entries) await readEntry(en, out);
-      add(out);
-    } else add(Array.from(e.dataTransfer.files).map((f) => ({ file: f, label: f.name })));
+    try {
+      const items = Array.from(e.dataTransfer.items ?? []);
+      const entries = items.map((i) => i.webkitGetAsEntry?.()).filter((x): x is FileSystemEntry => !!x);
+      if (entries.length) {
+        const out: Picked[] = [];
+        for (const en of entries) await readEntry(en, out);
+        add(out);
+      } else {
+        add(
+          Array.from(e.dataTransfer.files)
+            .filter((f) => /\.zip$/i.test(f.name) || isCandidate(f.name) || /\.(html?|txt)$/i.test(f.name))
+            .map((f) => ({ file: f, label: f.name })),
+        );
+      }
+    } catch (err) {
+      setError(`Could not read dropped files: ${(err as Error).message || "browser blocked folder access"}. Try the file picker instead.`);
+    }
   };
 
   const onPick = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -88,7 +109,14 @@ export function App() {
     setError(null);
     setStage("working");
     setProgress({ stage: "Starting", done: 0, total: 1 });
-    const j = runAnalysis(picked.map((p) => p.file), setProgress);
+    let j: Job;
+    try {
+      j = runAnalysis(picked.map((p) => p.file), setProgress);
+    } catch (err) {
+      setError((err as Error).message || "Could not start the analysis worker in this browser.");
+      setStage("home");
+      return;
+    }
     job.current = j;
     j.promise
       .then((r) => {

@@ -64,9 +64,37 @@ export function Results({ data, onErase }: { data: AnalysisPair; onErase: () => 
         />
       )}
 
-      <div className="tabs noprint" role="tablist" aria-label="Sections">
+      <div
+        className="tabs noprint"
+        role="tablist"
+        aria-label="Sections"
+        onKeyDown={(e) => {
+          const i = tabs.findIndex((t) => t.id === tab);
+          let next = -1;
+          if (e.key === "ArrowRight") next = (i + 1) % tabs.length;
+          else if (e.key === "ArrowLeft") next = (i - 1 + tabs.length) % tabs.length;
+          else if (e.key === "Home") next = 0;
+          else if (e.key === "End") next = tabs.length - 1;
+          if (next >= 0) {
+            e.preventDefault();
+            const id = tabs[next].id;
+            setTab(id);
+            document.getElementById(`tab-${id}`)?.focus();
+          }
+        }}
+      >
         {tabs.map((t) => (
-          <button key={t.id} role="tab" id={`tab-${t.id}`} aria-selected={tab === t.id} aria-controls={`panel-${t.id}`} onClick={() => setTab(t.id)}>{t.label}</button>
+          <button
+            key={t.id}
+            role="tab"
+            id={`tab-${t.id}`}
+            tabIndex={tab === t.id ? 0 : -1}
+            aria-selected={tab === t.id}
+            aria-controls={`panel-${t.id}`}
+            onClick={() => setTab(t.id)}
+          >
+            {t.label}
+          </button>
         ))}
       </div>
 

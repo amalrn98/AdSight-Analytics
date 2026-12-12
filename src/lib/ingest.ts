@@ -11,7 +11,7 @@ export interface SourceFile {
   /** Path inside the archive or folder, using forward slashes. */
   path: string;
   size: number;
-  text(): Promise<string>;
+  text(maxBytes?: number): Promise<string>;
 }
 
 export function isCandidate(path: string): boolean {
@@ -83,14 +83,24 @@ export async function ingest(files: SourceFile[], onProgress?: (p: IngestProgres
       out.warnings.push(`Skipped ${f.path}: file is larger than ${mb(LIMITS.maxFileBytes)}.`);
       continue;
     }
-    if (total + f.size > LIMITS.maxTotalBytes) {
+    const remaining = LIMITS.maxTotalBytes - total;
+    if (remaining <= 0 || f.size > remaining) {
       out.warnings.push(`Skipped ${f.path}: together the files are larger than ${mb(LIMITS.maxTotalBytes)}. Analyse fewer exports at once.`);
       continue;
     }
     try {
-      const text = await f.text();
+      const text = await f.text(remaining);
       // Count what was actually read: a ZIP header can understate an entry's size.
-      total += Math.max(f.size, text.length);
+      const actual = Math.max(f.size, text.length);
+      if (actual > LIMITS.maxFileBytes) {
+        out.warnings.push(`Skipped ${f.path}: file is larger than ${mb(LIMITS.maxFileBytes)}.`);
+        continue;
+      }
+      if (total + actual > LIMITS.maxTotalBytes) {
+        out.warnings.push(`Skipped ${f.path}: together the files are larger than ${mb(LIMITS.maxTotalBytes)}. Analyse fewer exports at once.`);
+        continue;
+      }
+      total += actual;
       mergeOutput(out, parseOne(f.path, text, hints));
     } catch (err) {
       out.warnings.push(`Could not read ${f.path}: ${(err as Error).message}`);

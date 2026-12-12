@@ -2,7 +2,9 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { Heatmap, MonthBars, Sunburst } from "../components/charts";
+import { matchLabel, matchText } from "./classify";
 import { MECHANISM_TEXT, STRENGTH_LABEL, WEEKDAYS, fmtDate, hourLabel, pct } from "./format";
+import { TAXONOMY } from "./taxonomy";
 import { PLATFORM_LABEL, type Analysis, type CategoryNode, type PlatformId } from "./types";
 
 export interface ReportOptions {
@@ -18,19 +20,25 @@ export const esc = (s: unknown) =>
 function svgOf(el: React.ReactElement): string {
   const host = document.createElement("div");
   const root = createRoot(host);
-  flushSync(() => root.render(el));
-  const html = host.innerHTML;
-  root.unmount();
-  return html;
+  try {
+    flushSync(() => root.render(el));
+    return host.innerHTML;
+  } finally {
+    root.unmount();
+  }
 }
 
 /**
- * Meta names its export folder after the account, for example "instagram-janedoe-2024-10-01-AbCdEf".
- * That folder name ends up in every source path, so a report would carry the account name even with
- * everything else hidden. Keep the platform, drop the rest of the folder name.
+ * Meta names its export folder and ZIP after the account, for example
+ * "instagram-janedoe-2024-10-01-AbCdEf/" or "instagram-janedoe-2024-10-01.zip".
+ * That name ends up in source paths and warnings, so a report would carry the account name even with
+ * everything else hidden. Keep the platform, drop the rest of the folder or archive name.
  */
-const ACCOUNT_FOLDER = /(^|[\s/("'])(instagram|facebook)-[^\s/"')]*(?=\/)/gi;
+const ACCOUNT_FOLDER = /(^|[\s/("'])(instagram|facebook|meta)-[^\s/"')]*(?=\/|\.zip\b)/gi;
 export const scrubAccountNames = (s: string) => s.replace(ACCOUNT_FOLDER, (_m, pre: string, platform: string) => `${pre}${platform.toLowerCase()}-export`);
+
+const isSensitiveText = (s: string) =>
+  matchText(s).some((m) => TAXONOMY.nodes.get(m.id)?.sensitive) || matchLabel(s).some((m) => TAXONOMY.nodes.get(m.id)?.sensitive);
 
 export function redactForReport(a: Analysis, o: ReportOptions): Analysis {
   const c: Analysis = JSON.parse(JSON.stringify(a));
@@ -41,6 +49,34 @@ export function redactForReport(a: Analysis, o: ReportOptions): Analysis {
   for (const list of [c.devices, c.logins, c.places, c.profile]) for (const x of list as { source: string }[]) x.source = scrub(x.source);
   c.coverage = c.coverage.map((f) => ({ ...f, path: scrub(f.path) }));
   c.warnings = c.warnings.map(scrub);
+  if (!o.includeSensitive) {
+    // Defense-in-depth: strip sensitive/unmapped nodes and sensitive evidence items even if the caller passed the full analysis.
+    for (const [id, n] of Object.entries(c.nodes)) {
+      if (n.sensitive || n.unmapped || id === "platform-labelled") {
+        delete c.nodes[id];
+      } else {
+        n.evidence = n.evidence.filter((e) => !isSensitiveText(e.text));
+        if (n.level === 3 && n.evidence.length === 0) delete c.nodes[id];
+      }
+    }
+    for (const n of Object.values(c.nodes)) n.children = n.children.filter((ch) => Boolean(c.nodes[ch]));
+    for (const [id, n] of Object.entries(c.nodes)) {
+      if (n.level < 3 && n.children.length === 0 && n.evidence.length === 0) delete c.nodes[id];
+    }
+    for (const n of Object.values(c.nodes)) n.children = n.children.filter((ch) => Boolean(c.nodes[ch]));
+    c.roots = c.roots.filter((id) => Boolean(c.nodes[id]));
+    const cats = Object.values(c.nodes).filter((n) => n.level === 3 || n.unmapped);
+    c.counts.categories = cats.length;
+    c.counts.statedCategories = cats.filter((n) => n.origin === "stated").length;
+
+    c.offPlatform = c.offPlatform.filter((e) => !isSensitiveText(e.name));
+    c.advertisers = c.advertisers.map((r) =>
+      isSensitiveText(r.name) ? { ...r, name: "(sensitive advertiser hidden)", categories: [] } : { ...r, categories: r.categories.filter((cat) => !TAXONOMY.nodes.get(cat.id)?.sensitive) },
+    );
+    c.profile = c.profile
+      .map((p) => (isSensitiveText(p.key) ? { ...p, values: [] } : { ...p, values: p.values.filter((v) => !isSensitiveText(v)) }))
+      .filter((p) => p.values.length > 0);
+  }
   if (!o.includePlaces) {
     c.places = [];
     c.logins = [];
@@ -124,8 +160,8 @@ export function buildReportHtml(a: Analysis, o: ReportOptions): string {
 
   const topicHtml = topics
     .map((n) => {
-      const ev = n.evidence.slice(0, 4).map((e) => `<li><span class="chip ${e.basis}">${e.basis === "stated" ? "Platform stated" : "Observed"}</span> ${esc(e.text.slice(0, 120))} <small>${esc(PLATFORM_LABEL[e.platform])}, ${esc(fmtDate(e.ts, tz))}${o.includeEvidenceText ? `, matched on "${esc(e.matched)}"` : ""}</small></li>`).join("");
-      return `<div class="topic"><h3>${esc(n.name)} <span class="chip ${n.origin}">${n.origin === "stated" ? "Platform stated" : "Inferred"}</span> <span class="muted">${esc(STRENGTH_LABEL[n.strength])}, ${pct(n.score)}</span></h3>
+      const ev = n.evidence.slice(0, 4).map((e) => `<li><span class="chip ${esc(e.basis)}">${e.basis === "stated" ? "Platform stated" : "Observed"}</span> ${esc(e.text.slice(0, 120))} <small>${esc(PLATFORM_LABEL[e.platform])}, ${esc(fmtDate(e.ts, tz))}${o.includeEvidenceText ? `, matched on "${esc(e.matched)}"` : ""}</small></li>`).join("");
+      return `<div class="topic"><h3>${esc(n.name)} <span class="chip ${esc(n.origin)}">${n.origin === "stated" ? "Platform stated" : "Inferred"}</span> <span class="muted">${esc(STRENGTH_LABEL[n.strength])}, ${pct(n.score)}</span></h3>
 <small>${esc(n.path.join(" > "))}${n.sensitive ? ` (sensitive: ${esc(n.sensitive)})` : ""}</small>
 <p><b>How:</b> ${n.mechanisms.map((m) => esc(MECHANISM_TEXT[m].title)).join("; ")}. <b>Where:</b> ${esc(n.platforms.map((p) => PLATFORM_LABEL[p]).join(", "))}. <b>When:</b> ${n.firstSeen ? `${esc(fmtDate(n.firstSeen, tz))} to ${esc(fmtDate(n.lastSeen, tz))}` : "platform statements are undated"}${n.peakHour !== undefined ? `; most active ${esc(WEEKDAYS[n.peakWeekday ?? 0])}s around ${hourLabel(n.peakHour)}` : ""}.</p>
 <ul>${ev}</ul></div>`;

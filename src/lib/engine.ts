@@ -1,6 +1,6 @@
 import { matchLabel, matchText, type Match } from "./classify";
 import { TAXONOMY } from "./taxonomy";
-import { normalize } from "./text";
+import { normalize, stableKey } from "./text";
 import type {
   AdvertiserResult,
   Analysis,
@@ -99,12 +99,32 @@ export interface AnalyzeOptions {
   excludeSensitive?: boolean;
 }
 
+function shortHash(s: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(36);
+}
+
+function safeTimezone(tz?: string): string {
+  const candidate = tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: candidate });
+    return candidate;
+  } catch {
+    return "UTC";
+  }
+}
+
 export function analyze(parsed: ParseOutput, opts: AnalyzeOptions = {}): Analysis {
   const signals = parsed.signals;
-  const times = signals.map((s) => s.ts).filter((t): t is number => !!t && t < Date.now() + 7 * DAY);
-  const newest = maxOf(times) ?? opts.now ?? Date.now();
+  const now = opts.now ?? Date.now();
+  const times = signals.map((s) => s.ts).filter((t): t is number => !!t && t < now + 7 * DAY);
+  const newest = maxOf(times) ?? now;
   const oldest = minOf(times);
-  const tz = opts.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const tz = safeTimezone(opts.timezone);
 
   // Hour of day and weekday in the user's time zone. One formatter, and one lookup per distinct timestamp:
   // building a formatter per evidence item made large exports take minutes.
@@ -131,11 +151,17 @@ export function analyze(parsed: ParseOutput, opts: AnalyzeOptions = {}): Analysi
     const labelBased = s.kind === "stated-interest" || s.kind === "platform-inference" || s.kind === "profile-attribute";
     let matches: Match[] = labelBased ? matchLabel(s.text) : matchText(s.text);
     if (labelBased && !matches.length) matches = matchText(s.text);
-    if (opts.excludeSensitive) matches = matches.filter((m) => !TAXONOMY.nodes.get(m.id)?.sensitive);
+    const hasSensitive = matches.some((m) => TAXONOMY.nodes.get(m.id)?.sensitive);
+    if (opts.excludeSensitive) {
+      // Drop the entire signal if any match is sensitive so sensitive search/activity text never leaks into a non-sensitive topic.
+      if (hasSensitive) continue;
+      matches = matches.filter((m) => !TAXONOMY.nodes.get(m.id)?.sensitive);
+    }
     if (matches.length) {
       for (const m of matches) raws.push({ signal: s, match: m });
-    } else if ((s.kind === "stated-interest" || s.kind === "platform-inference") && !opts.excludeSensitive && !(matchLabel(s.text).length || matchText(s.text).length)) {
-      const id = `platform-labelled/${normalize(s.text).replace(/ /g, "-").slice(0, 60)}`;
+    } else if ((s.kind === "stated-interest" || s.kind === "platform-inference") && !opts.excludeSensitive) {
+      const slug = normalize(s.text).replace(/ /g, "-").slice(0, 60) || `u-${shortHash(s.text.trim().toLowerCase())}`;
+      const id = `platform-labelled/${slug}`;
       unmappedRoots.set(id, s.text);
       raws.push({ signal: s, match: { id, matched: s.text }, unmappedLabel: s.text });
     }
@@ -232,7 +258,7 @@ export function analyze(parsed: ParseOutput, opts: AnalyzeOptions = {}): Analysi
 
   /* ---- 3. advertisers: who holds your data, and what you saw from them ---- */
   const advMap = new Map<string, AdvertiserResult>();
-  const keyOf = (name: string) => normalize(name);
+  const keyOf = (name: string) => stableKey(name);
   const getAdv = (name: string): AdvertiserResult => {
     const k = keyOf(name);
     let a = advMap.get(k);
@@ -287,7 +313,7 @@ export function analyze(parsed: ParseOutput, opts: AnalyzeOptions = {}): Analysi
   const byMonth = new Map<string, Partial<Record<PlatformId, number>>>();
   const heatmap: number[][] = Array.from({ length: 7 }, () => new Array(24).fill(0));
   for (const s of signals) {
-    if (!s.ts || s.ts > Date.now() + 7 * DAY) continue;
+    if (!s.ts || s.ts > now + 7 * DAY) continue;
     const d = new Date(s.ts);
     const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
     const row = byMonth.get(key) ?? {};
@@ -318,7 +344,7 @@ export function analyze(parsed: ParseOutput, opts: AnalyzeOptions = {}): Analysi
     const row = (signalsByPlatformKind[s.platform] ??= {});
     row[s.kind] = (row[s.kind] ?? 0) + 1;
     if (s.kind === "off-platform" && s.text) {
-      const k = `${s.platform}|${normalize(s.text)}`;
+      const k = `${s.platform}|${stableKey(s.text)}`;
       const e = off.get(k) ?? { platform: s.platform, name: s.text, events: 0 };
       e.events += 1;
       off.set(k, e);
@@ -334,7 +360,7 @@ export function analyze(parsed: ParseOutput, opts: AnalyzeOptions = {}): Analysi
 
   const cats = Object.values(nodes).filter((n) => n.level === 3 || n.unmapped);
   return {
-    generatedAt: opts.now ?? Date.now(),
+    generatedAt: now,
     timezone: tz,
     counts: {
       signals: signals.length,
@@ -382,8 +408,6 @@ export function explainAdvertiser(a: AdvertiserResult): string {
   return s;
 }
 
-const EXPECTED: { platform: PlatformId; test: (cov: CoverageFile[]) => boolean; what: string; why: string; how: string }[] = [];
-
 function findMissing(parsed: ParseOutput, platforms: Set<PlatformId>): Analysis["missing"] {
   const out: Analysis["missing"] = [];
   const has = (re: RegExp) => parsed.coverage.some((c) => re.test(c.path.toLowerCase()) && c.read);
@@ -396,6 +420,5 @@ function findMissing(parsed: ParseOutput, platforms: Set<PlatformId>): Analysis[
   if (platforms.has("tiktok") && !parsed.signals.some((s) => s.platform === "tiktok" && s.kind === "stated-interest")) out.push({ platform: "tiktok", what: "Ad interest categories", why: "TikTok's own list of interests used for ads.", how: "Request the full data file as JSON; some accounts have no ad interest section." });
   if (platforms.has("linkedin") && !has(/ad[_ ]?targeting/)) out.push({ platform: "linkedin", what: "Ad Targeting.csv", why: "Shows how LinkedIn classifies you for advertisers.", how: "Choose Ad Targeting when requesting your LinkedIn data archive." });
   if (platforms.has("google") || platforms.has("youtube")) out.push({ platform: "google", what: "Google ad personalisation topics", why: "Takeout does not include the interests in My Ad Center, so Google's own topics are inferred here from your activity, not read.", how: "Compare with myadcenter.google.com while signed in." });
-  void EXPECTED;
   return out;
 }

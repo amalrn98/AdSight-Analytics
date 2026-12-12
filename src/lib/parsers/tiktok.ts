@@ -19,10 +19,13 @@ const sig = (kind: Signal["kind"], basis: Signal["basis"], text: string, source:
   note,
 });
 
-function listsUnder(node: unknown): Record<string, unknown>[] {
+function listsUnder(node: unknown, seenArrays: WeakSet<unknown[]>): Record<string, unknown>[] {
   const rows: Record<string, unknown>[] = [];
   walk(node, (n) => {
-    if (Array.isArray(n)) for (const x of n) if (isObj(x)) rows.push(x);
+    if (Array.isArray(n) && !seenArrays.has(n)) {
+      seenArrays.add(n);
+      for (const x of n) if (isObj(x)) rows.push(x);
+    }
   });
   return rows;
 }
@@ -40,6 +43,8 @@ export function parseTikTok(path: string, json: unknown): ParseOutput {
   const s0 = start();
   // "Ad Interests" and its child "AdInterestCategories" both match, so dedupe across the whole file.
   const seen = new Set<string>();
+  // Nested containers like "Login History" -> "LoginHistoryList" both match, so read each array once.
+  const seenArrays = new WeakSet<unknown[]>();
 
   walk(json, (node, key) => {
     if (!key) return;
@@ -61,7 +66,7 @@ export function parseTikTok(path: string, json: unknown): ParseOutput {
     }
 
     if (k.includes("offtiktok")) {
-      for (const r of listsUnder(node)) {
+      for (const r of listsUnder(node, seenArrays)) {
         const source = field(r, "source", "app", "website");
         const event = field(r, "event", "type");
         if (!source && !event) continue;
@@ -70,7 +75,7 @@ export function parseTikTok(path: string, json: unknown): ParseOutput {
     }
 
     if (k === "loginhistory" || k === "loginhistorylist") {
-      for (const r of listsUnder(node)) {
+      for (const r of listsUnder(node, seenArrays)) {
         const model = field(r, "devicemodel", "model");
         const system = field(r, "devicesystem", "system", "os");
         if (!model && !system) continue;
@@ -85,21 +90,21 @@ export function parseTikTok(path: string, json: unknown): ParseOutput {
     }
 
     if (k === "searchhistory" || k === "searchlist") {
-      for (const r of listsUnder(node)) {
+      for (const r of listsUnder(node, seenArrays)) {
         const term = field(r, "searchterm", "term", "query");
         if (term) out.signals.push(sig("search", "observed", term, path, toMs(field(r, "date", "timestamp"))));
       }
     }
 
     if (k === "hashtag" || k === "hashtaglist") {
-      for (const r of listsUnder(node)) {
+      for (const r of listsUnder(node, seenArrays)) {
         const tag = field(r, "hashtagname", "name");
         if (tag) out.signals.push(sig("follow", "observed", tag.replace(/^#/, ""), path, undefined, "Hashtag you engaged with"));
       }
     }
 
     if (k === "videobrowsinghistory" || k === "videolist" || k === "watchhistory") {
-      for (const r of listsUnder(node)) {
+      for (const r of listsUnder(node, seenArrays)) {
         const link = field(r, "link", "url");
         const ts = toMs(field(r, "date", "timestamp"));
         if (link || ts) out.signals.push(sig("watch", "observed", "tiktok video", path, ts, "Video watched (the export has no caption text)"));
@@ -107,14 +112,14 @@ export function parseTikTok(path: string, json: unknown): ParseOutput {
     }
 
     if (k === "favoritevideos" || k === "likelist" || k === "favoritevideolist") {
-      for (const r of listsUnder(node)) {
+      for (const r of listsUnder(node, seenArrays)) {
         const ts = toMs(field(r, "date", "timestamp"));
         if (field(r, "link", "url") || ts) out.signals.push(sig("follow", "observed", "tiktok video", path, ts, "Video liked or favourited (no caption text in export)"));
       }
     }
 
     if (k.includes("shoppingproduct") || k === "productbrowsinghistory" || k === "producthistory") {
-      for (const r of listsUnder(node)) {
+      for (const r of listsUnder(node, seenArrays)) {
         const name = field(r, "productname", "name");
         const shop = field(r, "shopname");
         if (name) out.signals.push(sig("visit", "observed", `${name} ${shop ?? ""}`.trim(), path, toMs(field(r, "date", "timestamp")), "TikTok Shop browsing"));

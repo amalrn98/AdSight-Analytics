@@ -62,7 +62,7 @@ const sig = (platform: PlatformId, kind: Signal["kind"], basis: Signal["basis"],
 function readStringMap(item: Record<string, unknown>): { values: string[]; ts?: number; named: Record<string, string> } {
   const sm = prop(item, "string_map_data");
   const values: string[] = [];
-  const named: Record<string, string> = {};
+  const named: Record<string, string> = Object.create(null);
   let ts: number | undefined;
   if (isObj(sm)) {
     for (const [k, v] of Object.entries(sm)) {
@@ -120,7 +120,7 @@ export function parseMetaFile(path: string, rawJson: unknown, platform: Platform
     const clicked = lp.endsWith("ads_clicked.json");
     walk(json, (n) => {
       if (!isObj(n)) return;
-      if (!("string_map_data" in n) && !("string_list_data" in n)) return;
+      if (!Object.hasOwn(n, "string_map_data") && !Object.hasOwn(n, "string_list_data")) return;
       const { values, ts } = readStringMap(n);
       let text = values[0];
       if (!text) {
@@ -165,7 +165,7 @@ export function parseMetaFile(path: string, rawJson: unknown, platform: Platform
   // Devices and logins
   if (lp.includes("device_information/devices")) {
     walk(json, (n) => {
-      if (!isObj(n) || !("string_map_data" in n)) return;
+      if (!isObj(n) || !Object.hasOwn(n, "string_map_data")) return;
       const { named, ts } = readStringMap(n);
       const ua = Object.entries(named).find(([k]) => /user.?agent|device|gerat|dispositivo/i.test(k))?.[1] ?? Object.values(named)[0];
       if (!ua) return;
@@ -191,7 +191,7 @@ export function parseMetaFile(path: string, rawJson: unknown, platform: Platform
   // Places
   if (/locations_of_interest|profile_based_in|last_known_location/.test(lp)) {
     walk(json, (n) => {
-      if (!isObj(n) || !("string_map_data" in n)) return;
+      if (!isObj(n) || !Object.hasOwn(n, "string_map_data")) return;
       const { values, ts } = readStringMap(n);
       for (const v of values) {
         if (v.length < 80) out.places.push({ platform, label: v, kind: lp.includes("last_known") ? "last-known" : lp.includes("profile_based_in") ? "home-area" : "interest", ts, source: path });
@@ -211,7 +211,7 @@ export function parseMetaFile(path: string, rawJson: unknown, platform: Platform
           if (t) out.signals.push(sig(platform, "search", "observed", t, path, ts));
         }
       }
-      if ("string_map_data" in n) {
+      if (Object.hasOwn(n, "string_map_data")) {
         const { values, ts: t2 } = readStringMap(n);
         if (values[0]) out.signals.push(sig(platform, "search", "observed", values[0], path, t2 ?? ts));
       }

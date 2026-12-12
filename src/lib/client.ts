@@ -18,6 +18,7 @@ export function runAnalysis(files: File[], onProgress: (p: Progress) => void): J
   let settled = false;
   const promise = new Promise<AnalysisPair>((resolve, reject) => {
     worker.onmessage = (ev: MessageEvent<WorkerOut>) => {
+      if (settled) return;
       const m = ev.data;
       if (m.type === "progress") onProgress(m);
       else if (m.type === "result") {
@@ -31,11 +32,13 @@ export function runAnalysis(files: File[], onProgress: (p: Progress) => void): J
       }
     };
     worker.onmessageerror = () => {
+      if (settled) return;
       settled = true;
       worker.terminate();
       reject(new Error("The analysis result could not be passed back to the page."));
     };
     worker.onerror = (e) => {
+      if (settled) return;
       settled = true;
       worker.terminate();
       reject(new Error(e.message || "The analysis worker stopped unexpectedly."));
@@ -45,7 +48,10 @@ export function runAnalysis(files: File[], onProgress: (p: Progress) => void): J
   return {
     promise,
     cancel: () => {
-      if (!settled) worker.terminate();
+      if (!settled) {
+        settled = true;
+        worker.terminate();
+      }
     },
   };
 }

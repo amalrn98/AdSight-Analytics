@@ -1,7 +1,7 @@
 import { META_KEY_FILES } from "./parsers/meta";
 import { GOOGLE_KEY_FILES } from "./parsers/google";
 import { LINKEDIN_KEY_FILES } from "./parsers/linkedin";
-import { normalize } from "./text";
+import { stableKey } from "./text";
 import { PLATFORM_LABEL, type AdvertiserMethod, type AdvertiserResult, type Analysis, type CategoryNode, type DeviceResult } from "./types";
 
 /** Minimum change in a topic's score to count as rising or falling. */
@@ -49,7 +49,7 @@ export function diffAnalyses(x: Analysis, y: Analysis): ExportDiff {
   }
 
   // Advertisers the platform lists as holding your data or using your activity.
-  const holders = (a: Analysis) => new Map(a.advertisers.filter((r) => r.methods.length).map((r) => [normalize(r.name), r]));
+  const holders = (a: Analysis) => new Map(a.advertisers.filter((r) => r.methods.length).map((r) => [stableKey(r.name), r]));
   const hE = holders(earlier);
   const hL = holders(later);
   const advertisers: ExportDiff["advertisers"] = {
@@ -79,7 +79,7 @@ export function diffAnalyses(x: Analysis, y: Analysis): ExportDiff {
   };
 
   // Businesses reporting your activity elsewhere.
-  const offKeys = (a: Analysis) => new Map(a.offPlatform.map((e) => [normalize(e.name), e.name]));
+  const offKeys = (a: Analysis) => new Map(a.offPlatform.map((e) => [stableKey(e.name), e.name]));
   const oE = offKeys(earlier);
   const oL = offKeys(later);
   const offPlatform = { added: [...oL].filter(([k]) => !oE.has(k)).map(([, v]) => v), removed: [...oE].filter(([k]) => !oL.has(k)).map(([, v]) => v) };

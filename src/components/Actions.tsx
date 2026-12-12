@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { AdvertiserResult, Analysis } from "../lib/types";
 import { PLATFORM_LABEL } from "../lib/types";
 import { buildActions, type Action } from "../lib/actions";
@@ -67,6 +67,8 @@ function LetterBuilder({ targets }: { targets: AdvertiserResult[] }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current); }, []);
   const target = targets.find((t) => t.name === who) ?? targets[0];
   const letter = buildLetter({ law, kind, advertiser: target.name, platforms: target.platforms.map((p) => PLATFORM_LABEL[p]), methods: target.methods, name, email, date: new Date() });
   const text = `Subject: ${letter.subject}\n\n${letter.body}\n`;
@@ -75,7 +77,8 @@ function LetterBuilder({ targets }: { targets: AdvertiserResult[] }) {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopied(false), 2000);
     } catch {
       setCopied(false);
     }

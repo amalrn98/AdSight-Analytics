@@ -17,10 +17,21 @@ export function CardDialog({ safe, onClose }: { safe: Analysis; onClose: () => v
   const data = useMemo(() => cardData(safe), [safe]);
   const canShareFiles = typeof navigator !== "undefined" && typeof navigator.canShare === "function";
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     const d = ref.current;
-    d?.showModal();
-    return () => d?.close();
+    if (!d) return;
+    const handleClose = () => {
+      if (!d.open) onCloseRef.current();
+    };
+    d.addEventListener("close", handleClose);
+    if (!d.open) d.showModal();
+    return () => {
+      d.removeEventListener("close", handleClose);
+      if (d.open) d.close();
+    };
   }, []);
 
   useEffect(() => {
@@ -58,7 +69,7 @@ export function CardDialog({ safe, onClose }: { safe: Analysis; onClose: () => v
   };
 
   return (
-    <dialog ref={ref} onClose={onClose} aria-labelledby="card-h" className="card-dialog">
+    <dialog ref={ref} aria-labelledby="card-h" className="card-dialog">
       <h2 id="card-h" style={{ marginBottom: 10 }}>Share a summary card</h2>
       <p>
         The image is drawn in this tab. It shows counts and broad areas only: no advertiser names, no searches or videos, no places, and no

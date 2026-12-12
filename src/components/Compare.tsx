@@ -19,11 +19,18 @@ export function CompareLoader({ onLoaded, onClose }: { onLoaded: (a: Analysis) =
     if (!files.length) return;
     setError(null);
     setProgress({ stage: "Starting", done: 0, total: 1 });
-    const j = runAnalysis(files, setProgress);
+    let j: Job;
+    try {
+      j = runAnalysis(files, setProgress);
+    } catch (err) {
+      setError((err as Error).message || "Could not start the analysis worker in this browser.");
+      setProgress(null);
+      return;
+    }
     job.current = j;
     j.promise
       .then((r) => {
-        if (!r.full.counts.signals && !r.full.advertisers.length) setError(r.full.warnings.join(" ") || "None of these files were recognised.");
+        if (!r.full.counts.signals && !r.full.advertisers.length && !r.full.devices.length) setError(r.full.warnings.join(" ") || "None of these files were recognised.");
         else onLoaded(r.full);
       })
       .catch((err: Error) => setError(err.message))
@@ -44,7 +51,7 @@ export function CompareLoader({ onLoaded, onClose }: { onLoaded: (a: Analysis) =
         </div>
       ) : (
         <div className="row">
-          <label className="btn cobalt">Choose ZIP or files<input type="file" multiple accept=".zip,.json,.csv" hidden onChange={pick} /></label>
+          <label className="btn cobalt">Choose ZIP or files<input type="file" multiple accept=".zip,.json,.csv,.html,.txt" hidden onChange={pick} /></label>
           <button className="btn secondary" onClick={onClose}>Close</button>
         </div>
       )}

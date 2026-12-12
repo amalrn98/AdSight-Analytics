@@ -1,3 +1,5 @@
+import { LIMITS } from "./limits";
+import { stripControlChars } from "./text";
 import type { AdvertiserMethod } from "./types";
 
 export type Law = "gdpr" | "uk-gdpr" | "ccpa";
@@ -34,23 +36,26 @@ const HOW: Record<AdvertiserMethod, string> = {
 };
 
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+const cleanField = (s: string | undefined) => stripControlChars(s ?? "").slice(0, LIMITS.maxLetterFieldChars);
 
 /** A plain-text data request. A template the user reviews and sends themselves; nothing is sent from AdSight. */
 export function buildLetter(i: LetterInput): { subject: string; body: string } {
   const access = i.kind !== "delete";
   const del = i.kind !== "access";
+  const advertiser = cleanField(i.advertiser) || "the advertiser";
+  const platforms = i.platforms.map((p) => cleanField(p)).filter(Boolean);
   const how = list(i.methods.map((m) => HOW[m]));
-  const where = list(i.platforms);
+  const where = list(platforms);
   const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "long" }).format(i.date);
-  const context = `My ${where} data export lists ${i.advertiser} as an advertiser that ${how || HOW.listed}.`;
-  const sign = ["", "Yours faithfully,", "", i.name?.trim() || "[Your name]", i.email?.trim() || "[The email address or phone number your records might use]"];
+  const context = `My ${where} data export lists ${advertiser} as an advertiser that ${how || HOW.listed}.`;
+  const sign = ["", "Yours faithfully,", "", cleanField(i.name) || "[Your name]", cleanField(i.email) || "[The email address or phone number your records might use]"];
 
   if (i.law === "ccpa") {
     const subject = `Consumer request under the CCPA: ${[access && "right to know", del && "right to delete and opt out"].filter(Boolean).join(", ")}`;
     const body = [
       date,
       "",
-      `To the privacy team at ${i.advertiser},`,
+      `To the privacy team at ${advertiser},`,
       "",
       `${context} I am a California resident making this request under the California Consumer Privacy Act, as amended by the California Privacy Rights Act (Cal. Civ. Code § 1798.100 et seq.).`,
       ...(access
@@ -77,7 +82,7 @@ export function buildLetter(i: LetterInput): { subject: string; body: string } {
   const body = [
     date,
     "",
-    `To the Data Protection Officer at ${i.advertiser},`,
+    `To the Data Protection Officer at ${advertiser},`,
     "",
     `${context} I am making this request under ${reg}.`,
     ...(access
